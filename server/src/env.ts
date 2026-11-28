@@ -5,6 +5,15 @@ const MASTER_KEY_PATTERN = /^[A-Za-z0-9+/]{43}=$/;
 
 const MASTER_KEY_MESSAGE = "must be base64 of exactly 32 bytes";
 
+/**
+ * Local minimal email shape (`local@domain.tld`). `ZEmail` — the real schema,
+ * with the lowercase transform — lands in `src/types.ts` in wave 2; env must not
+ * import it yet, so the rule is duplicated here for boot-time validation only.
+ */
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const EMAIL_MESSAGE = "must be an email address";
+
 function isBase64Of32Bytes(value: string): boolean {
   if (!MASTER_KEY_PATTERN.test(value)) {
     return false;
@@ -18,11 +27,15 @@ function isBase64Of32Bytes(value: string): boolean {
 
 /**
  * Worker env contract (plans/00-architecture.md secrets table). Validation runs
- * on every request through `getEnv`, so a misconfigured worker never serves.
+ * at boot and on every request through `getEnv`, so a misconfigured worker never
+ * serves. Failures carry field paths and rule text only — never the values.
  */
 export const ZServerEnv = z.object({
   COON_SERVER_NAME: z.string().min(1).default("coon"),
-  COON_OWNER_EMAIL: z.email(),
+  COON_OWNER_EMAIL: z
+    .string()
+    .regex(EMAIL_PATTERN, EMAIL_MESSAGE)
+    .transform((email) => email.toLowerCase()),
   COON_MASTER_KEY: z.string().refine(isBase64Of32Bytes, { message: MASTER_KEY_MESSAGE }),
   COON_GOOGLE_CLIENT_ID: z.string().min(1),
   COON_GOOGLE_CLIENT_SECRET: z.string().min(1),

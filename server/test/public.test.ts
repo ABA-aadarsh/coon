@@ -1,9 +1,16 @@
-import { SELF } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { applyD1Migrations, env, SELF } from "cloudflare:test";
+import { beforeAll, describe, expect, it } from "vitest";
 import { ZErrorEnvelope } from "../src/lib/errors";
 
 const CLIENT_SECRET = "test-secret";
 const BASE = "https://coon.test";
+
+// The real D1 schema must exist before the first request, because that request
+// runs the boot guard (owner + server_meta writes). `Cloudflare.Env` with the
+// `DB`/`TEST_MIGRATIONS` bindings is declared in test/bootstrap.test.ts.
+beforeAll(async () => {
+  await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
+});
 
 async function expectNotFoundEnvelope(path: string): Promise<void> {
   const response = await SELF.fetch(`${BASE}${path}`);
@@ -38,6 +45,23 @@ describe("public routes", () => {
   it("unknown route returns the JSON 404 envelope", async () => {
     await expectNotFoundEnvelope("/api/v1/nope");
     await expectNotFoundEnvelope("/nope");
+  });
+
+  it("boots on the first request, persists the owner row, then keeps serving", async () => {
+    // The boot guard runs once per isolate; this file's first request already
+    // triggered it, so the owner row must exist in the real D1 database.
+    const owner = await env.DB.prepare(
+      "SELECT email, role, google_sub FROM users WHERE role = 'owner'",
+    ).first<{ email: string; role: string; google_sub: string | null }>();
+    expect(owner).toEqual({ email: "owner@test.dev", role: "owner", google_sub: null });
+
+    const meta = await env.DB.prepare("SELECT server_name FROM server_meta WHERE id = 1").first<{
+      server_name: string;
+    }>();
+    expect(meta?.server_name).toBe("coon");
+
+    // Later requests skip bootstrap and still serve.
+    expect((await SELF.fetch(`${BASE}/health`)).status).toBe(200);
   });
 
   it("rejects trailing slashes with the same 404 envelope", async () => {

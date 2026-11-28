@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { getEnv, type TEnvSource } from "../src/env";
 
 const MASTER_KEY = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
+/** Base64 of 32 zero bytes — a second valid key, distinct from MASTER_KEY. */
+const OTHER_VALID_KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 const OTHER_LENGTH_KEY = "AAAAAAAAAAAAAAAAAAAAAA=="; // base64 of 16 bytes
 const NOT_BASE64_KEY = "not-base64!!";
 
@@ -30,6 +32,11 @@ describe("getEnv", () => {
     expect(env.COON_SERVER_NAME).toBe("coon");
   });
 
+  it("accepts any canonical base64 key that decodes to exactly 32 bytes", () => {
+    const env = getEnv({ env: envWith({ COON_MASTER_KEY: OTHER_VALID_KEY }) });
+    expect(env.COON_MASTER_KEY).toBe(OTHER_VALID_KEY);
+  });
+
   it("rejects a master key that is not base64", () => {
     expect(() => getEnv({ env: envWith({ COON_MASTER_KEY: NOT_BASE64_KEY }) })).toThrow(
       /COON_MASTER_KEY/,
@@ -42,14 +49,26 @@ describe("getEnv", () => {
     );
   });
 
+  it("rejects an empty master key", () => {
+    expect(() => getEnv({ env: envWith({ COON_MASTER_KEY: "" }) })).toThrow(/COON_MASTER_KEY/);
+  });
+
   it("rejects a missing master key", () => {
     expect(() => getEnv({ env: envWith({ COON_MASTER_KEY: undefined }) })).toThrow(
       /COON_MASTER_KEY/,
     );
   });
 
+  it("lowercases COON_OWNER_EMAIL", () => {
+    const env = getEnv({ env: envWith({ COON_OWNER_EMAIL: "Owner@Test.DEV" }) });
+    expect(env.COON_OWNER_EMAIL).toBe("owner@test.dev");
+  });
+
   it("rejects an owner email that is not an email", () => {
     expect(() => getEnv({ env: envWith({ COON_OWNER_EMAIL: "owner-at-test.dev" }) })).toThrow(
+      /COON_OWNER_EMAIL/,
+    );
+    expect(() => getEnv({ env: envWith({ COON_OWNER_EMAIL: "owner@test" }) })).toThrow(
       /COON_OWNER_EMAIL/,
     );
   });
@@ -59,6 +78,15 @@ describe("getEnv", () => {
       /COON_GOOGLE_CLIENT_ID/,
     );
     expect(() => getEnv({ env: envWith({ COON_GOOGLE_CLIENT_SECRET: "" }) })).toThrow(
+      /COON_GOOGLE_CLIENT_SECRET/,
+    );
+  });
+
+  it("rejects missing OAuth credentials", () => {
+    expect(() => getEnv({ env: envWith({ COON_GOOGLE_CLIENT_ID: undefined }) })).toThrow(
+      /COON_GOOGLE_CLIENT_ID/,
+    );
+    expect(() => getEnv({ env: envWith({ COON_GOOGLE_CLIENT_SECRET: undefined }) })).toThrow(
       /COON_GOOGLE_CLIENT_SECRET/,
     );
   });
