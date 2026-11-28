@@ -41,6 +41,9 @@ func NewRootCmd() *cobra.Command {
 		newWhoamiCmd(),
 		newInitCmd(),
 		newAppCmd(),
+		newSyncCmd(),
+		newPushCmd(),
+		newResolveCmd(),
 		newAdminCmd(),
 	)
 
