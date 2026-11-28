@@ -26,8 +26,16 @@ echo "check: cli — gofmt, vet, test"
 (cd cli && test -z "$(gofmt -l .)" && go vet ./... && go test ./...)
 
 echo "check: zero test skips (cli)"
-if cli_skips="$(grep -rnE 't\.Skip\(' cli)"; then
-  echo "$cli_skips"
+# Files carrying //go:build integration never compile under `go test ./...`;
+# they skip-guard on COON_E2E_URL and run only via scripts/e2e.sh — excluded.
+cli_skips=""
+while IFS= read -r f; do
+  if hits="$(grep -nE 't\.Skip\(' "$f")"; then
+    cli_skips="${cli_skips}${f}:${hits}"$'\n'
+  fi
+done < <(grep -rL '//go:build integration' cli --include='*.go' || true)
+if [ -n "$cli_skips" ]; then
+  printf '%s' "$cli_skips"
   echo "check: FAIL — t.Skip in cli" >&2
   exit 1
 fi
