@@ -67,6 +67,22 @@ export function authMiddleware(): MiddlewareHandler<HonoAppEnv> {
       return unauthorized(c, "missing session");
     }
 
+    // Test-only e2e bypass guard (plans/13-cli-testing.md): the e2e harness
+    // seeds a session row whose plaintext token is `COON_E2E_ALLOW_TOKEN` and
+    // presents it like any other bearer credential. In production that token
+    // must never authenticate — even with a matching row — so it is rejected
+    // here, before the hash lookup. Outside production it simply flows through
+    // the normal lookup below, which the harness pre-seeded.
+    const e2eToken = c.env.COON_E2E_ALLOW_TOKEN;
+    if (
+      e2eToken !== undefined &&
+      e2eToken !== "" &&
+      token === e2eToken &&
+      c.env.ENVIRONMENT === "production"
+    ) {
+      return unauthorized(c, "invalid session");
+    }
+
     const db = getClient(c.env.DB);
     const [row] = await db
       .select({

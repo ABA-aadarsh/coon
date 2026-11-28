@@ -39,6 +39,18 @@ export const ZServerEnv = z.object({
   COON_MASTER_KEY: z.string().refine(isBase64Of32Bytes, { message: MASTER_KEY_MESSAGE }),
   COON_GOOGLE_CLIENT_ID: z.string().min(1),
   COON_GOOGLE_CLIENT_SECRET: z.string().min(1),
+  /**
+   * Deployment tier. `wrangler.toml` [vars] sets "development" locally and
+   * "production" at deploy; the e2e token guard in `middleware/auth.ts` reads it.
+   */
+  ENVIRONMENT: z.string().default("development"),
+  /**
+   * Test-only e2e bypass token (plans/13-cli-testing.md). The harness seeds a
+   * session row for this exact token and presents it like any other bearer
+   * credential. Never set it in production — `authMiddleware` rejects it there
+   * even when the row exists. No validation beyond "optional string".
+   */
+  COON_E2E_ALLOW_TOKEN: z.string().optional(),
 });
 
 /** Validated worker env — every required secret present and well-formed. */

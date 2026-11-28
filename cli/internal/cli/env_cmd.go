@@ -1,9 +1,12 @@
 package cli
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -35,6 +38,11 @@ func envTarget(cmd *cobra.Command, dir string) (string, *project.Config, *api.Cl
 	}
 	client := newAPIClient(cmd, srv.URL)
 	client.Token = sess.Token
+	// plans/07-cli-overview.md: compatibility is checked at sync/push start, so a
+	// server speaking another apiVersion fails with exit 5 before any data call.
+	if _, err := client.GetConfig(cmd.Context()); err != nil {
+		return "", nil, nil, err
+	}
 	return root, cfg, client, nil
 }
 
@@ -64,6 +72,153 @@ func targetOutcome(results []sync.Result, code sync.Code) error {
 	return WithExitCode(ExitCode(code), fmt.Errorf("%d of %d targets failed", failed, len(results)))
 }
 
+// jsonSummary is the `--json` payload of `coon sync` and `coon push`
+// (plans/07-cli-overview.md asks for a JSON summary but leaves the fields open;
+// this shape is the conservative choice recorded in the worker report). It
+// carries one entry per target in walk order and never any env value.
+type jsonSummary struct {
+	Targets []jsonTarget `json:"targets"`
+}
+
+// jsonTarget is one target's machine-readable outcome. Revision is null until a
+// document exists; Error is null unless Status is "error".
+type jsonTarget struct {
+	App         string           `json:"app"`
+	File        string           `json:"file"`
+	Environment string           `json:"environment"`
+	Revision    *int             `json:"revision"`
+	Status      string           `json:"status"`
+	Error       *jsonTargetError `json:"error"`
+}
+
+// jsonTargetError mirrors the server envelope vocabulary for one target.
+type jsonTargetError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// jsonRun carries the --json plumbing: human success lines are suppressed from
+// stdout (the summary replaces them) while stderr keeps its diagnostics and a
+// copy is tapped for the per-target error messages.
+type jsonRun struct {
+	enabled bool
+	out     io.Writer
+	err     io.Writer
+	tap     *bytes.Buffer
+}
+
+// newJSONRun wires the command's streams for one run. Without --json every
+// stream passes straight through, so the human output is untouched.
+func newJSONRun(cmd *cobra.Command, enabled bool) *jsonRun {
+	run := &jsonRun{enabled: enabled, out: cmd.OutOrStdout(), err: cmd.ErrOrStderr()}
+	if enabled {
+		run.tap = &bytes.Buffer{}
+		run.out = io.Discard
+		run.err = io.MultiWriter(cmd.ErrOrStderr(), run.tap)
+	}
+	return run
+}
+
+// print writes the summary when --json is on; it is a no-op otherwise.
+func (r *jsonRun) print(cmd *cobra.Command, results []sync.Result, envs map[string]string) error {
+	if !r.enabled {
+		return nil
+	}
+	return writeJSON(cmd.OutOrStdout(), summarize(results, envs, r.tap.String()))
+}
+
+// summarize maps the run's results onto the JSON shape.
+func summarize(results []sync.Result, envs map[string]string, errText string) jsonSummary {
+	out := jsonSummary{Targets: make([]jsonTarget, 0, len(results))}
+	for _, res := range results {
+		target := jsonTarget{
+			App:         res.App,
+			File:        res.Filename,
+			Environment: envs[res.App],
+			Status:      targetStatus(res),
+		}
+		if res.Revision > 0 {
+			rev := res.Revision
+			target.Revision = &rev
+		}
+		if res.Code != sync.CodeOK {
+			target.Error = &jsonTargetError{
+				Code:    targetErrorCode(res.Code),
+				Message: targetMessage(errText, res.App),
+			}
+		}
+		out.Targets = append(out.Targets, target)
+	}
+	return out
+}
+
+// targetStatus is "ok", "unchanged" or "error" for one result.
+func targetStatus(res sync.Result) string {
+	switch {
+	case res.Code != sync.CodeOK:
+		return "error"
+	case res.Unchanged:
+		return "unchanged"
+	default:
+		return "ok"
+	}
+}
+
+// targetErrorCode names a failed target's exit class with the server's envelope
+// vocabulary, so scripts see the same codes on both sides of the wire.
+func targetErrorCode(code sync.Code) string {
+	switch code {
+	case sync.CodeAuth:
+		return "UNAUTHORIZED"
+	case sync.CodeForbidden:
+		return "FORBIDDEN"
+	case sync.CodeConflict:
+		return "CONFLICT"
+	case sync.CodeNetwork:
+		return "SERVER_ERROR"
+	default:
+		return "FAILURE"
+	}
+}
+
+// targetMessage recovers the per-target error line the sync package wrote to
+// stderr ("error: <app>: ..." or "conflict: <app> ..."), stripped of its prefix.
+func targetMessage(errText, app string) string {
+	for _, line := range strings.Split(errText, "\n") {
+		line = strings.TrimRight(line, "\r")
+		for _, prefix := range []string{"error: ", "conflict: "} {
+			rest, ok := strings.CutPrefix(line, prefix)
+			if !ok {
+				continue
+			}
+			for _, sep := range []string{app + ": ", app + " "} {
+				if message, ok := strings.CutPrefix(rest, sep); ok {
+					return message
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// targetEnvironments maps each discovered app file's app name to its declared
+// environment, so the JSON summary can name it.
+func targetEnvironments(files []string) map[string]string {
+	envs := make(map[string]string, len(files))
+	for _, file := range files {
+		name, ok := project.AppNameFromPath(file)
+		if !ok {
+			continue
+		}
+		app, err := project.LoadApp(file)
+		if err != nil {
+			continue
+		}
+		envs[name] = app.Environment
+	}
+	return envs
+}
+
 // newSyncCmd builds `coon sync`: regenerate every target's env file from the
 // server, or pull one environment to an explicit file (--app with --out).
 func newSyncCmd() *cobra.Command {
@@ -73,6 +228,7 @@ func newSyncCmd() *cobra.Command {
 		forceRegen bool
 		appName    string
 		out        string
+		asJSON     bool
 	)
 	cmd := &cobra.Command{
 		Use:   "sync",
@@ -82,7 +238,7 @@ func newSyncCmd() *cobra.Command {
 			"one environment to an explicit file (no .coon.<app> needed).",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runSync(cmd, envName, appName, out, all, forceRegen)
+			return runSync(cmd, envName, appName, out, all, forceRegen, asJSON)
 		},
 	}
 	flags := cmd.Flags()
@@ -91,12 +247,13 @@ func newSyncCmd() *cobra.Command {
 	flags.BoolVar(&forceRegen, "force-regen", false, "rewrite files even when the content is unchanged")
 	flags.StringVar(&appName, "app", "", "pull one app to --out instead of regenerating targets")
 	flags.StringVar(&out, "out", "", "file written by the --app pull (mode 0600)")
+	flags.BoolVar(&asJSON, "json", false, "print a JSON summary instead of human text")
 	return cmd
 }
 
 // runSync executes one sync: a one-off pull when --app is set, otherwise the
 // multi-target regeneration.
-func runSync(cmd *cobra.Command, envName, appName, out string, all, forceRegen bool) error {
+func runSync(cmd *cobra.Command, envName, appName, out string, all, forceRegen, asJSON bool) error {
 	if (appName == "") != (out == "") {
 		return failure(errors.New("--app and --out must be used together (coon sync --env prod --app api --out .env.prod)"))
 	}
@@ -108,18 +265,23 @@ func runSync(cmd *cobra.Command, envName, appName, out string, all, forceRegen b
 	if err != nil {
 		return failure(err)
 	}
+	run := newJSONRun(cmd, asJSON)
 
 	if appName != "" {
-		if _, err := sync.OneOffPull(sync.PullOptions{
+		res, err := sync.OneOffPull(sync.PullOptions{
 			Ctx:     cmd.Context(),
 			Project: cfg,
 			App:     appName,
 			Env:     envName,
 			Out:     out,
 			Client:  client,
-			Writer:  cmd.OutOrStdout(),
-		}); err != nil {
+			Writer:  run.out,
+		})
+		if err != nil {
 			return syncFailure(err)
+		}
+		if err := run.print(cmd, []sync.Result{res}, map[string]string{appName: envName}); err != nil {
+			return failure(err)
 		}
 		return nil
 	}
@@ -135,11 +297,14 @@ func runSync(cmd *cobra.Command, envName, appName, out string, all, forceRegen b
 		EnvFilter:  envName,
 		ForceRegen: forceRegen,
 		Client:     client,
-		Out:        cmd.OutOrStdout(),
-		Err:        cmd.ErrOrStderr(),
+		Out:        run.out,
+		Err:        run.err,
 	})
 	if err != nil {
 		return syncFailure(err)
+	}
+	if err := run.print(cmd, results, targetEnvironments(files)); err != nil {
+		return failure(err)
 	}
 	return targetOutcome(results, code)
 }
@@ -149,6 +314,7 @@ func newPushCmd() *cobra.Command {
 	var (
 		envName string
 		force   bool
+		asJSON  bool
 	)
 	cmd := &cobra.Command{
 		Use:   "push",
@@ -158,17 +324,18 @@ func newPushCmd() *cobra.Command {
 			"for `coon resolve`.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runPush(cmd, envName, force)
+			return runPush(cmd, envName, force, asJSON)
 		},
 	}
 	flags := cmd.Flags()
 	flags.StringVar(&envName, "env", "", "only targets for this environment")
 	flags.BoolVar(&force, "force", false, "skip the revision check (still requires a coon-managed file)")
+	flags.BoolVar(&asJSON, "json", false, "print a JSON summary instead of human text")
 	return cmd
 }
 
 // runPush executes one push run over the discovered targets.
-func runPush(cmd *cobra.Command, envName string, force bool) error {
+func runPush(cmd *cobra.Command, envName string, force, asJSON bool) error {
 	root, cfg, client, err := envTarget(cmd, ".")
 	if err != nil {
 		return failure(err)
@@ -177,6 +344,7 @@ func runPush(cmd *cobra.Command, envName string, force bool) error {
 	if err != nil {
 		return failure(err)
 	}
+	run := newJSONRun(cmd, asJSON)
 	results, code, err := sync.Push(sync.PushOptions{
 		Ctx:       cmd.Context(),
 		Project:   cfg,
@@ -184,11 +352,14 @@ func runPush(cmd *cobra.Command, envName string, force bool) error {
 		EnvFilter: envName,
 		Force:     force,
 		Client:    client,
-		Out:       cmd.OutOrStdout(),
-		Err:       cmd.ErrOrStderr(),
+		Out:       run.out,
+		Err:       run.err,
 	})
 	if err != nil {
 		return syncFailure(err)
+	}
+	if err := run.print(cmd, results, targetEnvironments(files)); err != nil {
+		return failure(err)
 	}
 	return targetOutcome(results, code)
 }

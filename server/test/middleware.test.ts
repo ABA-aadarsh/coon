@@ -165,6 +165,51 @@ describe("authMiddleware", () => {
   });
 });
 
+/**
+ * The e2e bypass token (plans/13-cli-testing.md) is an ordinary bearer
+ * credential outside production — the harness seeds its session row — but must
+ * be rejected in production even when that row exists. These tests build small
+ * apps around two different env objects instead of the shared helper above.
+ */
+describe("authMiddleware e2e bypass guard", () => {
+  const E2E_TOKEN = "e2e-token-0000000000000000000000";
+  const e2eApp = new Hono<HonoAppEnv>();
+  e2eApp.get("/me", authMiddleware(), (c) => c.json({ user: c.get("user") }));
+
+  let e2eUser: TUser;
+
+  beforeAll(async () => {
+    e2eUser = await insertUser("user", "E2E");
+    await db.insert(sessions).values({
+      tokenHash: await hashToken(E2E_TOKEN),
+      userId: e2eUser.id,
+      createdAt: Date.now(),
+      expiresAt: Date.now() + 86_400_000,
+    });
+  });
+
+  function requestWithEnv(environment: string): Promise<Response> {
+    return Promise.resolve(
+      e2eApp.request(
+        `${BASE}/me`,
+        { headers: bearer(E2E_TOKEN) },
+        { DB: env.DB, COON_E2E_ALLOW_TOKEN: E2E_TOKEN, ENVIRONMENT: environment },
+      ),
+    );
+  }
+
+  it("rejects the e2e token in production even though its session row exists", async () => {
+    await expectError(await requestWithEnv("production"), 401, "UNAUTHORIZED", "invalid session");
+  });
+
+  it("lets the e2e token through the normal hash lookup outside production", async () => {
+    const response = await requestWithEnv("development");
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ user: e2eUser });
+  });
+});
+
 describe("requireOwner", () => {
   it("lets the owner through", async () => {
     const response = await request("/owner", bearer(seed.ownerToken));

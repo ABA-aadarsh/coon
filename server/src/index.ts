@@ -1,5 +1,6 @@
 import { count, lt, sql } from "drizzle-orm";
 import { Hono } from "hono";
+import { adminUiRouter } from "./admin-ui/routes";
 import { getClient, type TDb } from "./db/client";
 import { oauthChallenges, rateLimits, sessions } from "./db/schema";
 import type { TWorkerEnv } from "./env";
@@ -58,6 +59,11 @@ app.route("/", adminAdminsRoutes);
 app.route("/", adminProjectsRoutes);
 app.route("/", adminScopesRoutes);
 app.route("/", adminAuditRoutes);
+
+// Owner web UI pages and form actions (plans/11-admin-ui.md). Mounted after the
+// JSON API routers and before the catch-all, so the UI's page routes resolve
+// while unknown paths still get the JSON 404 envelope.
+app.route("/", adminUiRouter());
 
 // Registered last so it never shadows a real route; catches unknown paths and
 // trailing-slash variants (`/api/v1/config/`) with the JSON 404 envelope.

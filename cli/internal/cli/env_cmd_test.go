@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -31,6 +32,12 @@ func envTestProjects() http.HandlerFunc {
 	return jsonHandler(`{"projects":[{"id":"` + envTestProjectID + `","name":"acme",` +
 		`"apps":[{"id":"` + envTestAppID + `","name":"api"}],` +
 		`"environments":[{"id":"` + envTestEnvID + `","name":"dev","fileType":".dev.vars"}]}]}`)
+}
+
+// envTestConfig answers GET /api/v1/config with the api version this CLI
+// speaks; every env command checks it before any data call (plans/07).
+func envTestConfig() http.HandlerFunc {
+	return jsonHandler(`{"serverName":"home","apiVersion":"v1","googleClientId":"test-client-id"}`)
 }
 
 // envTestEnv prepares a logged-in session against srvURL.
@@ -83,6 +90,7 @@ func TestEnvCommandsRegistered(t *testing.T) {
 
 func TestSyncCommandGeneratesFile(t *testing.T) {
 	srv := newTestServer(t, map[string]http.HandlerFunc{
+		"GET /api/v1/config":      envTestConfig(),
 		"GET /api/v1/projects":    envTestProjects(),
 		"GET " + envTestAPIPath(): jsonHandler(`{"revision":7,"values":{"TOKEN":"s3cr3t-value"},"updatedAt":0}`),
 	})
@@ -113,6 +121,7 @@ func TestSyncCommandGeneratesFile(t *testing.T) {
 
 func TestSyncCommandForbidden(t *testing.T) {
 	srv := newTestServer(t, map[string]http.HandlerFunc{
+		"GET /api/v1/config":      envTestConfig(),
 		"GET /api/v1/projects":    envTestProjects(),
 		"GET " + envTestAPIPath(): envelopeHandler(http.StatusForbidden, "FORBIDDEN", "no scope"),
 	})
@@ -174,6 +183,7 @@ func TestSyncCommandSessionErrors(t *testing.T) {
 
 	t.Run("server rejects the token", func(t *testing.T) {
 		srv := newTestServer(t, map[string]http.HandlerFunc{
+			"GET /api/v1/config":   envTestConfig(),
 			"GET /api/v1/projects": envelopeHandler(http.StatusUnauthorized, "UNAUTHORIZED", "expired"),
 		})
 		envTestEnv(t, srv.URL)
@@ -191,6 +201,7 @@ func TestSyncCommandSessionErrors(t *testing.T) {
 
 func TestSyncCommandOneOffPull(t *testing.T) {
 	srv := newTestServer(t, map[string]http.HandlerFunc{
+		"GET /api/v1/config":      envTestConfig(),
 		"GET /api/v1/projects":    envTestProjects(),
 		"GET " + envTestAPIPath(): jsonHandler(`{"revision":5,"values":{"A":"1"},"updatedAt":0}`),
 	})
@@ -244,6 +255,7 @@ func TestSyncCommandFlagValidation(t *testing.T) {
 
 func TestPushCommandHappy(t *testing.T) {
 	srv := newTestServer(t, map[string]http.HandlerFunc{
+		"GET /api/v1/config":      envTestConfig(),
 		"GET /api/v1/projects":    envTestProjects(),
 		"PUT " + envTestAPIPath(): jsonHandler(`{"revision":4}`),
 	})
@@ -273,6 +285,7 @@ func TestPushCommandHappy(t *testing.T) {
 
 func TestPushCommandConflict(t *testing.T) {
 	srv := newTestServer(t, map[string]http.HandlerFunc{
+		"GET /api/v1/config":      envTestConfig(),
 		"GET /api/v1/projects":    envTestProjects(),
 		"PUT " + envTestAPIPath(): envelopeHandler(http.StatusConflict, "CONFLICT", "revision mismatch"),
 		"GET " + envTestAPIPath(): jsonHandler(`{"revision":42,"values":{"A":"remote"},"updatedAt":0}`),
@@ -300,6 +313,7 @@ func TestPushCommandConflict(t *testing.T) {
 
 func TestResolveCommandTakeLocal(t *testing.T) {
 	srv := newTestServer(t, map[string]http.HandlerFunc{
+		"GET /api/v1/config":      envTestConfig(),
 		"GET /api/v1/projects":    envTestProjects(),
 		"PUT " + envTestAPIPath(): jsonHandler(`{"revision":43}`),
 	})
@@ -367,6 +381,7 @@ func TestResolveCommandUsageErrors(t *testing.T) {
 // lines are printed, values never are.
 func TestEnvCommandsVerboseRedactsValues(t *testing.T) {
 	srv := newTestServer(t, map[string]http.HandlerFunc{
+		"GET /api/v1/config":   envTestConfig(),
 		"GET /api/v1/projects": envTestProjects(),
 		"PUT " + envTestAPIPath(): func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = io.WriteString(w, `{"revision":4}`)
@@ -388,5 +403,150 @@ func TestEnvCommandsVerboseRedactsValues(t *testing.T) {
 		if strings.Contains(stream, "s3cr3t-value") {
 			t.Errorf("output leaks an env value: %q", stream)
 		}
+	}
+}
+
+// jsonTargetSummary mirrors the --json shape env_cmd.go emits, so the tests
+// decode it structurally instead of matching JSON text.
+type jsonTargetSummary struct {
+	Targets []struct {
+		App         string `json:"app"`
+		File        string `json:"file"`
+		Environment string `json:"environment"`
+		Revision    *int   `json:"revision"`
+		Status      string `json:"status"`
+		Error       *struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	} `json:"targets"`
+}
+
+func decodeTargetSummary(t *testing.T, stdout string) jsonTargetSummary {
+	t.Helper()
+	var summary jsonTargetSummary
+	// The whole stream must be one JSON document: an extra human line fails here.
+	if err := json.Unmarshal([]byte(stdout), &summary); err != nil {
+		t.Fatalf("stdout is not a single JSON summary: %v (%q)", err, stdout)
+	}
+	return summary
+}
+
+func TestSyncCommandJSON(t *testing.T) {
+	srv := newTestServer(t, map[string]http.HandlerFunc{
+		"GET /api/v1/config":      envTestConfig(),
+		"GET /api/v1/projects":    envTestProjects(),
+		"GET " + envTestAPIPath(): jsonHandler(`{"revision":7,"values":{"TOKEN":"s3cr3t-value"},"updatedAt":0}`),
+	})
+	envTestEnv(t, srv.URL)
+	envTestProject(t)
+
+	stdout, stderr, code := run(t, "sync", "--json")
+	if code != ExitOK {
+		t.Fatalf("sync --json exit = %d (stderr: %s)", code, stderr)
+	}
+	summary := decodeTargetSummary(t, stdout)
+	if len(summary.Targets) != 1 {
+		t.Fatalf("targets = %d, want 1", len(summary.Targets))
+	}
+	target := summary.Targets[0]
+	if target.App != "api" || target.File != project.FileTypeDevVars ||
+		target.Environment != "dev" || target.Status != "ok" {
+		t.Errorf("target = %+v", target)
+	}
+	if target.Revision == nil || *target.Revision != 7 {
+		t.Errorf("revision = %v, want 7", target.Revision)
+	}
+	if target.Error != nil {
+		t.Errorf("error = %+v, want null", target.Error)
+	}
+	if strings.Contains(stdout, "api → .dev.vars") {
+		t.Errorf("human line leaked into --json stdout: %q", stdout)
+	}
+	if strings.Contains(stdout, "s3cr3t-value") {
+		t.Errorf("summary leaks an env value: %q", stdout)
+	}
+
+	// A second sync finds the file current: status "unchanged", same revision.
+	stdout, stderr, code = run(t, "sync", "--json")
+	if code != ExitOK {
+		t.Fatalf("second sync --json exit = %d (stderr: %s)", code, stderr)
+	}
+	target = decodeTargetSummary(t, stdout).Targets[0]
+	if target.Status != "unchanged" {
+		t.Errorf("status = %q, want unchanged", target.Status)
+	}
+	if target.Revision == nil || *target.Revision != 7 {
+		t.Errorf("revision = %v, want 7", target.Revision)
+	}
+}
+
+func TestPushCommandJSON(t *testing.T) {
+	srv := newTestServer(t, map[string]http.HandlerFunc{
+		"GET /api/v1/config":      envTestConfig(),
+		"GET /api/v1/projects":    envTestProjects(),
+		"PUT " + envTestAPIPath(): jsonHandler(`{"revision":4}`),
+	})
+	envTestEnv(t, srv.URL)
+	dir := envTestProject(t)
+	writeCLIFile(t, filepath.Join(dir, project.FileTypeDevVars),
+		dotenv.Render(envTestAppID, "dev", 3, map[string]string{"A": "1"}, nil))
+
+	stdout, stderr, code := run(t, "push", "--json")
+	if code != ExitOK {
+		t.Fatalf("push --json exit = %d (stderr: %s)", code, stderr)
+	}
+	summary := decodeTargetSummary(t, stdout)
+	if len(summary.Targets) != 1 {
+		t.Fatalf("targets = %d, want 1", len(summary.Targets))
+	}
+	target := summary.Targets[0]
+	if target.App != "api" || target.File != project.FileTypeDevVars ||
+		target.Environment != "dev" || target.Status != "ok" {
+		t.Errorf("target = %+v", target)
+	}
+	if target.Revision == nil || *target.Revision != 4 {
+		t.Errorf("revision = %v, want 4", target.Revision)
+	}
+	if target.Error != nil {
+		t.Errorf("error = %+v, want null", target.Error)
+	}
+}
+
+func TestPushCommandJSONError(t *testing.T) {
+	srv := newTestServer(t, map[string]http.HandlerFunc{
+		"GET /api/v1/config":      envTestConfig(),
+		"GET /api/v1/projects":    envTestProjects(),
+		"PUT " + envTestAPIPath(): envelopeHandler(http.StatusForbidden, "FORBIDDEN", "write scope required"),
+	})
+	envTestEnv(t, srv.URL)
+	dir := envTestProject(t)
+	writeCLIFile(t, filepath.Join(dir, project.FileTypeDevVars),
+		dotenv.Render(envTestAppID, "dev", 3, map[string]string{"A": "1"}, nil))
+
+	stdout, stderr, code := run(t, "push", "--json")
+	if code != ExitForbidden {
+		t.Fatalf("push --json exit = %d, want %d (stderr: %s)", code, ExitForbidden, stderr)
+	}
+	summary := decodeTargetSummary(t, stdout)
+	if len(summary.Targets) != 1 {
+		t.Fatalf("targets = %d, want 1", len(summary.Targets))
+	}
+	target := summary.Targets[0]
+	if target.Status != "error" {
+		t.Errorf("status = %q, want error", target.Status)
+	}
+	if target.Revision != nil {
+		t.Errorf("revision = %v, want null", target.Revision)
+	}
+	if target.Error == nil || target.Error.Code != "FORBIDDEN" {
+		t.Fatalf("error = %+v, want code FORBIDDEN", target.Error)
+	}
+	if !strings.Contains(target.Error.Message, "no write scope") {
+		t.Errorf("error message = %q", target.Error.Message)
+	}
+	// The human diagnostic still reaches stderr, the summary stays parseable.
+	if !strings.Contains(stderr, "error: api: no write scope (403)") {
+		t.Errorf("stderr = %q", stderr)
 	}
 }
