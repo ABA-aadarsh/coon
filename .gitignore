@@ -1,6 +1,9 @@
 # dependencies
 node_modules/
 
+# local agent definitions (machine-local, never pushed)
+.opencode/
+
 # coon-generated env files (the tool's own outputs)
 .env
 .dev.vars
