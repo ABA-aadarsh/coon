@@ -7,8 +7,8 @@ import (
 	"github.com/coon/cli/internal/version"
 )
 
-// NewRootCmd builds the root command. Phase 1 registers no subcommands; later
-// phases add them here as constructors from the *_cmd.go files.
+// NewRootCmd builds the root command and registers the full v1 command tree
+// from plans/07-cli-overview.md.
 func NewRootCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "coon",
@@ -31,9 +31,18 @@ func NewRootCmd() *cobra.Command {
 	// Prints "coon <semver>" with no extra decoration.
 	cmd.SetVersionTemplate("coon {{.Version}}\n")
 
-	// Registered but unused in phase 1; phase 5 resolves them.
 	cmd.PersistentFlags().String("server", "", "server name from the local registry")
 	cmd.PersistentFlags().Bool("verbose", false, "print HTTP request lines to stderr")
+
+	cmd.AddCommand(
+		newServerCmd(),
+		newLoginCmd(),
+		newLogoutCmd(),
+		newWhoamiCmd(),
+		newInitCmd(),
+		newAppCmd(),
+		newAdminCmd(),
+	)
 
 	return cmd
 }
