@@ -85,18 +85,28 @@ func fakeBrowser(t *testing.T, path string, query func(auth url.Values) string) 
 	return open, func() browserCall { return result }
 }
 
-// assertListenerClosed fails when anything still accepts connections on the
-// login's loopback address.
-func assertListenerClosed(t *testing.T, redirectURI string) {
+// assertListenerClosed fails when the login's loopback listener is still open.
+// It probes the handle itself: Accept on a closed net.Listener returns at once,
+// while a leaked one blocks. Dialing the freed port cannot distinguish a leaked
+// listener from another process that rebound the same ephemeral port — `go test`
+// runs package test binaries in parallel, so that happens for real.
+func assertListenerClosed(t *testing.T, ln net.Listener) {
 	t.Helper()
-	u, err := url.Parse(redirectURI)
-	if err != nil {
-		t.Fatalf("parse redirect URI %q: %v", redirectURI, err)
+	if ln == nil {
+		t.Fatal("login result carries no listener to check")
 	}
-	conn, err := net.DialTimeout("tcp", u.Host, 2*time.Second)
-	if err == nil {
-		_ = conn.Close()
-		t.Fatalf("loopback listener still accepting on %s", u.Host)
+	done := make(chan error, 1)
+	go func() {
+		_, err := ln.Accept()
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("listener still accepting")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("listener still open (not closed)")
 	}
 }
 
@@ -170,7 +180,7 @@ func TestLoopbackLoginSuccess(t *testing.T) {
 		t.Errorf("redirect port = %q, want the bound ephemeral port", port)
 	}
 
-	assertListenerClosed(t, res.RedirectURI)
+	assertListenerClosed(t, res.Listener)
 }
 
 func TestLoopbackLoginStateMismatch(t *testing.T) {
@@ -195,7 +205,7 @@ func TestLoopbackLoginStateMismatch(t *testing.T) {
 	if !strings.Contains(got.body, "state mismatch, abort login") {
 		t.Errorf("page does not report the state mismatch:\n%s", got.body)
 	}
-	assertListenerClosed(t, res.RedirectURI)
+	assertListenerClosed(t, res.Listener)
 }
 
 func TestLoopbackLoginWrongPath(t *testing.T) {
@@ -218,7 +228,7 @@ func TestLoopbackLoginWrongPath(t *testing.T) {
 	if !strings.Contains(strings.ToLower(got.body), "not found") {
 		t.Errorf("page is not the 404 page:\n%s", got.body)
 	}
-	assertListenerClosed(t, res.RedirectURI)
+	assertListenerClosed(t, res.Listener)
 }
 
 func TestLoopbackLoginMissingCode(t *testing.T) {
@@ -227,7 +237,7 @@ func TestLoopbackLoginMissingCode(t *testing.T) {
 		return "state=" + url.QueryEscape(auth.Get("state"))
 	})
 
-	_, err := LoopbackLogin(LoginConfig{
+	res, err := LoopbackLogin(LoginConfig{
 		BaseURL:        srv.URL,
 		GoogleClientID: "cid",
 		OpenBrowser:    open,
@@ -239,6 +249,7 @@ func TestLoopbackLoginMissingCode(t *testing.T) {
 	if got := call(); got.status != http.StatusBadRequest {
 		t.Errorf("status = %d, want 400", got.status)
 	}
+	assertListenerClosed(t, res.Listener)
 }
 
 func TestLoopbackLoginTimeout(t *testing.T) {
@@ -258,7 +269,7 @@ func TestLoopbackLoginTimeout(t *testing.T) {
 	if elapsed := time.Since(started); elapsed > 5*time.Second {
 		t.Errorf("timeout took %s, want about 200ms", elapsed)
 	}
-	assertListenerClosed(t, res.RedirectURI)
+	assertListenerClosed(t, res.Listener)
 }
 
 func TestLoopbackLoginBrowserFailure(t *testing.T) {
@@ -277,7 +288,7 @@ func TestLoopbackLoginBrowserFailure(t *testing.T) {
 	if !strings.Contains(res.AuthURL, "client_id=cid") {
 		t.Errorf("AuthURL %q does not carry the client id", res.AuthURL)
 	}
-	assertListenerClosed(t, res.RedirectURI)
+	assertListenerClosed(t, res.Listener)
 }
 
 func TestLoopbackLoginPortBusy(t *testing.T) {

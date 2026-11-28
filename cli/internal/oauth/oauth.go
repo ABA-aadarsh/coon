@@ -79,6 +79,12 @@ type LoginResult struct {
 	AuthURL string
 	// RedirectURI is the registered loopback redirect URI.
 	RedirectURI string
+	// Listener is the loopback listener this login bound. LoopbackLogin closes
+	// it before returning, on every path that got this far; it is exposed so
+	// tests can verify the handle closed without dialing the freed port, which
+	// another process may have rebound. Nil when the login failed before
+	// binding (config, state, verifier or oauth-start errors).
+	Listener net.Listener
 }
 
 // callbackOutcome is the handler's report to LoopbackLogin.
@@ -141,6 +147,7 @@ func LoopbackLogin(cfg LoginConfig) (LoginResult, error) {
 		Verifier:    verifier,
 		AuthURL:     AuthURL(cfg.GoogleClientID, port, state),
 		RedirectURI: RedirectURI(port),
+		Listener:    ln,
 	}
 
 	outcome := make(chan callbackOutcome, 1)
