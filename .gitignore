@@ -1,0 +1,13 @@
+# dependencies
+node_modules/
+
+# coon-generated env files (the tool's own outputs)
+.env
+.dev.vars
+**/.coon.*.conflict-resolve
+
+# built CLI binary
+cli/coon
+
+# server local state
+server/.wrangler/
