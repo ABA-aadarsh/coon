@@ -7,8 +7,12 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR/../cli"
 
 VERSION="${1:-dev}"
-MAX_BYTES=5242880 # 5 MB size gate (16-release.md)
+# Owner decision 2026-11-29: gate raised 5 MB -> 10 MiB (10,485,760 bytes); see plans/07.
+SIZE_GATE=10485760
 LDFLAGS="-s -w -X github.com/coon/cli/internal/version.Version=${VERSION}"
+
+# owner decision 2026-11-29: pin release toolchain to go1.24 (size gate 10 MiB; see plans/07). GOTOOLCHAIN auto-downloads go1.24.0 on first run.
+export GOTOOLCHAIN="go1.24.0"
 
 mkdir -p dist
 
@@ -19,8 +23,8 @@ build_target() {
   local bytes
   GOOS="$goos" GOARCH="$goarch" go build -trimpath -ldflags "$LDFLAGS" -o "dist/$name" ./cmd/coon
   bytes="$(wc -c <"dist/$name" | tr -d '[:space:]')"
-  if [ "$bytes" -gt "$MAX_BYTES" ]; then
-    echo "build: FAIL — dist/$name is ${bytes} bytes (limit ${MAX_BYTES})" >&2
+  if [ "$bytes" -gt "$SIZE_GATE" ]; then
+    echo "build: FAIL — dist/$name is ${bytes} bytes (limit ${SIZE_GATE})" >&2
     exit 1
   fi
   echo "$name ${bytes} bytes"
