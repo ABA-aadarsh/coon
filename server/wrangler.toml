@@ -10,6 +10,14 @@ migrations_dir = "src/db/migrations"
 
 [vars]
 COON_SERVER_NAME = "coon"
+# Deploy docs set "production"; local dev (and this committed default) is
+# "development" — the e2e test-token guard keys off this value.
+ENVIRONMENT = "development"
+
+# Daily cleanup: audit retention, expired sessions/challenges, stale rate buckets
+# (the `scheduled` export in src/index.ts).
+[triggers]
+crons = ["0 3 * * *"]
 
 # Secrets (never committed, never in this file):
 #   wrangler secret put COON_OWNER_EMAIL
