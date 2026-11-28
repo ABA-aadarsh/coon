@@ -6,6 +6,7 @@ compatibility_date = "2025-01-01"
 binding = "DB"
 database_name = "coon"
 database_id = "replace-with-real-id" # placeholder; real id set at deploy
+migrations_dir = "src/db/migrations"
 
 [vars]
 COON_SERVER_NAME = "coon"
