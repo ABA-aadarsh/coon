@@ -10,13 +10,33 @@ migrations_dir = "src/db/migrations"
 
 [vars]
 COON_SERVER_NAME = "coon"
-# Deploy docs set "production"; local dev (and this committed default) is
-# "development" — the e2e test-token guard keys off this value.
+# Local dev (and this committed default) is "development" — the e2e test-token
+# guard keys off this value. Production deploys use [env.production] below.
 ENVIRONMENT = "development"
 
 # Daily cleanup: audit retention, expired sessions/challenges, stale rate buckets
 # (the `scheduled` export in src/index.ts).
 [triggers]
+crons = ["0 3 * * *"]
+
+# Production deploy (`wrangler deploy --env production`, plans/16-release.md).
+# Wrangler does not inherit bindings/vars/triggers into an env block, so the D1
+# binding, vars and cron are redeclared here. `name` keeps the single `coon`
+# worker — without it the env would deploy as `coon-production`.
+[env.production]
+name = "coon"
+
+[[env.production.d1_databases]]
+binding = "DB"
+database_name = "coon"
+database_id = "replace-with-real-id" # same id as the top-level binding
+migrations_dir = "src/db/migrations"
+
+[env.production.vars]
+COON_SERVER_NAME = "coon"
+ENVIRONMENT = "production"
+
+[env.production.triggers]
 crons = ["0 3 * * *"]
 
 # Secrets (never committed, never in this file):

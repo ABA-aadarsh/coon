@@ -1,6 +1,7 @@
 import { applyD1Migrations, env, SELF } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ZErrorEnvelope } from "../src/lib/errors";
+import { ZConfigResponse } from "../src/types";
 
 const CLIENT_SECRET = "test-secret";
 const BASE = "https://coon.test";
@@ -62,6 +63,27 @@ describe("public routes", () => {
 
     // Later requests skip bootstrap and still serve.
     expect((await SELF.fetch(`${BASE}/health`)).status).toBe(200);
+  });
+
+  it("GET /api/v1/config serves the name recorded in server_meta, not the live env", async () => {
+    // The name is fixed at first boot (plans/02-data-model.md Bootstrap #2,
+    // plans/16-release.md). The env var still says "coon"; the stored row wins.
+    await env.DB.prepare("UPDATE server_meta SET server_name = ? WHERE id = 1")
+      .bind("renamed-server")
+      .run();
+    try {
+      const renamed = await SELF.fetch(`${BASE}/api/v1/config`);
+      expect(renamed.status).toBe(200);
+      expect(ZConfigResponse.parse(await renamed.json()).serverName).toBe("renamed-server");
+    } finally {
+      await env.DB.prepare("UPDATE server_meta SET server_name = ? WHERE id = 1")
+        .bind("coon")
+        .run();
+    }
+
+    // A second request still boots idempotently and keeps the fixed name.
+    const after = await SELF.fetch(`${BASE}/api/v1/config`);
+    expect(ZConfigResponse.parse(await after.json()).serverName).toBe("coon");
   });
 
   it("rejects trailing slashes with the same 404 envelope", async () => {

@@ -3,7 +3,7 @@ import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { deleteCookie } from "hono/cookie";
 import type { HtmlEscapedString } from "hono/utils/html";
 import { getClient, type TDb } from "../db/client";
-import { apps, environments, projects, sessions, users } from "../db/schema";
+import { apps, environments, projects, serverMeta, sessions, users } from "../db/schema";
 import { getEnv } from "../env";
 import { writeAudit } from "../lib/audit";
 import { hashToken } from "../lib/crypto";
@@ -56,6 +56,12 @@ const AUDIT_PAGE_LIMIT = 50;
 
 /** Result shape every admin core function returns: success or an error envelope. */
 type TActionResult = { readonly ok: true } | { readonly ok: false; readonly error: TErrorEnvelope };
+
+/** Dashboard identity as recorded in the database at first boot. */
+type TServerIdentity = {
+  readonly serverName: string;
+  readonly ownerEmail: string;
+};
 
 // ---------------------------------------------------------------------------
 // Response + request plumbing
@@ -214,6 +220,28 @@ async function loadCandidates(db: TDb): Promise<readonly TUser[]> {
     .orderBy(asc(users.email));
 }
 
+/**
+ * Server name and owner email as stored at first boot: `server_meta` row `1`
+ * (plans/02-data-model.md Bootstrap #2) and the immutable `role = "owner"` row.
+ * Live env changes after boot must not rename the server or move ownership
+ * (plans/16-release.md); the env values only cover a row-less database.
+ */
+async function loadServerIdentity(db: TDb, fallback: TServerIdentity): Promise<TServerIdentity> {
+  const [[meta], [owner]] = await Promise.all([
+    db
+      .select({ serverName: serverMeta.serverName })
+      .from(serverMeta)
+      .where(eq(serverMeta.id, 1))
+      .limit(1),
+    db.select({ email: users.email }).from(users).where(eq(users.role, "owner")).limit(1),
+  ]);
+
+  return {
+    serverName: meta?.serverName ?? fallback.serverName,
+    ownerEmail: owner?.email ?? fallback.ownerEmail,
+  };
+}
+
 /** Projects with their apps and environments, for the projects page. */
 async function loadProjects(db: TDb): Promise<readonly TProjectView[]> {
   const projectRows = await listProjects(db);
@@ -350,15 +378,21 @@ export function adminUiRouter(): Hono<HonoAppEnv> {
   router.get("/admin", ownerGuard(), async (c) => {
     const env = getEnv(c);
     const db = getClient(c.env.DB);
-    const counts = await loadCounts(db);
+    const [counts, identity] = await Promise.all([
+      loadCounts(db),
+      loadServerIdentity(db, {
+        serverName: env.COON_SERVER_NAME,
+        ownerEmail: env.COON_OWNER_EMAIL,
+      }),
+    ]);
     const user = c.get("user");
     const csrf = await csrfTokenForUser(c);
 
     return htmlResponse(
       c,
       <DashboardPage
-        serverName={env.COON_SERVER_NAME}
-        ownerEmail={env.COON_OWNER_EMAIL}
+        serverName={identity.serverName}
+        ownerEmail={identity.ownerEmail}
         user={user}
         csrf={csrf}
         flash={flashOf(c)}

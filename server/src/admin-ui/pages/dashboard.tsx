@@ -3,7 +3,9 @@ import { Layout, type TFlash } from "../layout";
 
 /**
  * Dashboard (plans/11-admin-ui.md): server identity, owner email and four cheap
- * `COUNT(*)` figures. No env values, no project content — just sizing.
+ * `COUNT(*)` figures. No env values, no project content — just sizing. Both the
+ * name and the owner email come from the database (`server_meta`, `users`), fixed
+ * at first boot — never from the live env (plans/02-data-model.md, plans/16).
  */
 
 export type TDashboardCounts = {
@@ -56,7 +58,8 @@ export function DashboardPage(props: TDashboardProps) {
         </tbody>
       </table>
       <p class="muted">
-        logged in as {props.user.email}. env values are CLI-only: <code>coon env get</code>.
+        logged in as {props.user.email}. env values are CLI-only: <code>coon sync</code> /{" "}
+        <code>coon push</code>.
       </p>
     </Layout>
   );

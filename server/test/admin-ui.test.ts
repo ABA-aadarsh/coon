@@ -12,6 +12,7 @@ import {
   environments,
   oauthChallenges,
   projects,
+  serverMeta,
   users,
 } from "../src/db/schema";
 import type { TWorkerEnv } from "../src/env";
@@ -38,6 +39,9 @@ const CLIENT_ID = "test-client-id";
 
 const OWNER_EMAIL = "owner@test.dev";
 
+/** Server name as recorded in `server_meta` — deliberately different from the env. */
+const STORED_SERVER_NAME = "db-coon";
+
 const ENV: TWorkerEnv = {
   COON_SERVER_NAME: "coon",
   COON_OWNER_EMAIL: OWNER_EMAIL,
@@ -57,6 +61,14 @@ let mock: TGoogleMock;
 
 beforeAll(async () => {
   await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
+  // The router is mounted bare (no boot guard), so seed the first-boot row the
+  // dashboard reads its server name from (plans/02-data-model.md Bootstrap #2).
+  await db.insert(serverMeta).values({
+    id: 1,
+    serverName: STORED_SERVER_NAME,
+    schemaVersion: 1,
+    createdAt: Date.now(),
+  });
   await initCrypto(ENV.COON_MASTER_KEY ?? "");
   mock = await installGoogleMock({ clientId: CLIENT_ID });
 });
@@ -76,6 +88,8 @@ afterAll(() => {
 type TGetOptions = {
   readonly token?: string;
   readonly ip?: string;
+  /** Env override for one request — proves DB-recorded identity beats live env. */
+  readonly env?: TWorkerEnv;
 };
 
 async function get(path: string, options: TGetOptions = {}): Promise<Response> {
@@ -86,7 +100,7 @@ async function get(path: string, options: TGetOptions = {}): Promise<Response> {
   if (options.ip !== undefined) {
     headers["cf-connecting-ip"] = options.ip;
   }
-  return await app.request(`${BASE}${path}`, { method: "GET", headers }, ENV);
+  return await app.request(`${BASE}${path}`, { method: "GET", headers }, options.env ?? ENV);
 }
 
 async function postForm(
@@ -235,6 +249,32 @@ describe("page gate", () => {
     // Both seeded users exist: the users count is at least 2.
     expect(body).toMatch(/users<\/td><td>[2-9]\d*/);
     expect(body).not.toContain("<script");
+  });
+
+  it("reads the server name and owner email from the database, not the live env", async () => {
+    // Both are fixed at first boot (plans/02-data-model.md, plans/16-release.md):
+    // a stale env value must not rename the server or move ownership.
+    const staleEnv: TWorkerEnv = {
+      ...ENV,
+      COON_SERVER_NAME: "stale-env-name",
+      COON_OWNER_EMAIL: "stale-env@test.dev",
+    };
+
+    const response = await get("/admin", { token: seed.ownerToken, env: staleEnv });
+    expect(response.status).toBe(200);
+
+    const body = await response.text();
+    expect(body).toContain(`<h1>${STORED_SERVER_NAME}</h1>`);
+    expect(body).toContain(`owner: <code>${OWNER_EMAIL}</code>`);
+    expect(body).not.toContain(staleEnv.COON_SERVER_NAME);
+    expect(body).not.toContain(staleEnv.COON_OWNER_EMAIL);
+  });
+
+  it("advertises only real CLI commands (no `coon env get`)", async () => {
+    const body = await (await get("/admin", { token: seed.ownerToken })).text();
+    expect(body).not.toContain("coon env get");
+    expect(body).toContain("coon sync");
+    expect(body).toContain("coon push");
   });
 
   it("shows the owner-only 403 page to an admin", async () => {
