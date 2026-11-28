@@ -1,0 +1,58 @@
+import { z } from "zod";
+
+/** Canonical base64 of exactly 32 bytes (AES-256 key): 44 chars, one `=` pad. */
+const MASTER_KEY_PATTERN = /^[A-Za-z0-9+/]{43}=$/;
+
+const MASTER_KEY_MESSAGE = "must be base64 of exactly 32 bytes";
+
+function isBase64Of32Bytes(value: string): boolean {
+  if (!MASTER_KEY_PATTERN.test(value)) {
+    return false;
+  }
+  try {
+    return atob(value).length === 32;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Worker env contract (plans/00-architecture.md secrets table). Validation runs
+ * on every request through `getEnv`, so a misconfigured worker never serves.
+ */
+export const ZServerEnv = z.object({
+  COON_SERVER_NAME: z.string().min(1).default("coon"),
+  COON_OWNER_EMAIL: z.email(),
+  COON_MASTER_KEY: z.string().refine(isBase64Of32Bytes, { message: MASTER_KEY_MESSAGE }),
+  COON_GOOGLE_CLIENT_ID: z.string().min(1),
+  COON_GOOGLE_CLIENT_SECRET: z.string().min(1),
+});
+
+/** Validated worker env — every required secret present and well-formed. */
+export type TServerEnv = z.infer<typeof ZServerEnv>;
+
+/** Shape of the raw bindings as the runtime hands them over (all optional). */
+export const ZEnvSource = ZServerEnv.partial();
+
+export type TEnvSource = z.infer<typeof ZEnvSource>;
+
+/** Bindings available on `c.env` (secrets/vars plus the D1 database). */
+export type TWorkerEnv = TEnvSource & {
+  readonly DB: D1Database;
+};
+
+/**
+ * Parses and validates the worker env. Throws when anything is missing or
+ * malformed, so boot/requests fail fast instead of running half-configured.
+ * Messages carry field paths and rule text only — never the values.
+ */
+export function getEnv(c: { readonly env: TEnvSource }): TServerEnv {
+  const parsed = ZServerEnv.safeParse(c.env);
+  if (!parsed.success) {
+    const problems = parsed.error.issues.map(
+      (issue) => `${issue.path.join(".") || "<env>"}: ${issue.message}`,
+    );
+    throw new Error(`invalid worker environment — ${problems.join("; ")}`);
+  }
+  return parsed.data;
+}

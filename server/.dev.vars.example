@@ -1,0 +1,7 @@
+# Copy to server/.dev.vars for local dev (gitignored, never commit it).
+# Master key: base64 of exactly 32 bytes, e.g. `openssl rand -base64 32`.
+COON_SERVER_NAME=coon-dev
+COON_OWNER_EMAIL=owner@example.com
+COON_MASTER_KEY=replace-with-base64-of-32-bytes
+COON_GOOGLE_CLIENT_ID=replace-with-google-client-id
+COON_GOOGLE_CLIENT_SECRET=replace-with-google-client-secret

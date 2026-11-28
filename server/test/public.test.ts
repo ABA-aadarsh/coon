@@ -1,0 +1,47 @@
+import { SELF } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+import { ZErrorEnvelope } from "../src/lib/errors";
+
+const CLIENT_SECRET = "test-secret";
+const BASE = "https://coon.test";
+
+async function expectNotFoundEnvelope(path: string): Promise<void> {
+  const response = await SELF.fetch(`${BASE}${path}`);
+  expect(response.status).toBe(404);
+  const body: unknown = await response.json();
+  expect(ZErrorEnvelope.parse(body)).toEqual({
+    error: { code: "NOT_FOUND", message: expect.any(String) },
+  });
+}
+
+describe("public routes", () => {
+  it("GET /health returns 200 { ok: true }", async () => {
+    const response = await SELF.fetch(`${BASE}/health`);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true });
+  });
+
+  it("GET /api/v1/config returns the public config and never the client secret", async () => {
+    const response = await SELF.fetch(`${BASE}/api/v1/config`);
+    expect(response.status).toBe(200);
+
+    const raw = await response.text();
+    expect(raw).not.toContain(CLIENT_SECRET);
+    expect(raw).not.toContain("COON_MASTER_KEY");
+    expect(JSON.parse(raw)).toEqual({
+      serverName: "coon",
+      apiVersion: "v1",
+      googleClientId: "test-client-id",
+    });
+  });
+
+  it("unknown route returns the JSON 404 envelope", async () => {
+    await expectNotFoundEnvelope("/api/v1/nope");
+    await expectNotFoundEnvelope("/nope");
+  });
+
+  it("rejects trailing slashes with the same 404 envelope", async () => {
+    await expectNotFoundEnvelope("/health/");
+    await expectNotFoundEnvelope("/api/v1/config/");
+  });
+});

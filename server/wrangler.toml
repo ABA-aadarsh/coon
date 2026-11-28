@@ -1,0 +1,17 @@
+name = "coon"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "coon"
+database_id = "replace-with-real-id" # placeholder; real id set at deploy
+
+[vars]
+COON_SERVER_NAME = "coon"
+
+# Secrets (never committed, never in this file):
+#   wrangler secret put COON_OWNER_EMAIL
+#   wrangler secret put COON_MASTER_KEY
+#   wrangler secret put COON_GOOGLE_CLIENT_ID
+#   wrangler secret put COON_GOOGLE_CLIENT_SECRET
