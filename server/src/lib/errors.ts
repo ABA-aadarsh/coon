@@ -19,7 +19,16 @@ export const ZErrorCode = z.enum([
 
 export type TErrorCode = z.infer<typeof ZErrorCode>;
 
-export const ZErrorDetails = z.record(z.string(), z.unknown());
+/**
+ * One zod field error. plans/01-standards.md fixes `VALIDATION.details` as an
+ * array of these, while every other code carries an endpoint-specific object.
+ */
+export const ZFieldError = z.object({ path: z.string(), message: z.string() });
+
+export type TFieldError = z.infer<typeof ZFieldError>;
+
+/** Object form (`409 CONFLICT { currentRevision }`) or the 422 field-error array. */
+export const ZErrorDetails = z.union([z.array(ZFieldError), z.record(z.string(), z.unknown())]);
 
 export type TErrorDetails = z.infer<typeof ZErrorDetails>;
 
@@ -64,6 +73,21 @@ export function errorResponse(
     envelope.error.details = details;
   }
   return envelope;
+}
+
+/**
+ * The one 422 envelope: `details` is the zod field-error array mandated by
+ * plans/01-standards.md. Callers keep their own issue -> `{ path, message }`
+ * mapping; this owns the code, message and details shape.
+ */
+export function validationError(issues: readonly TFieldError[]): TErrorEnvelope {
+  return {
+    error: {
+      code: "VALIDATION",
+      message: "validation failed",
+      details: issues.map((issue) => ({ path: issue.path, message: issue.message })),
+    },
+  };
 }
 
 /** Generic 404 for unknown routes, including trailing-slash variants. */
