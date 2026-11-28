@@ -1,0 +1,45 @@
+// Package cli wires the cobra command tree for the coon CLI.
+package cli
+
+import (
+	"github.com/spf13/cobra"
+
+	"github.com/coon/cli/internal/version"
+)
+
+// NewRootCmd builds the root command. Phase 1 registers no subcommands; later
+// phases add them here as constructors from the *_cmd.go files.
+func NewRootCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "coon",
+		Short: "CLI-first environment manager",
+		Long: "coon — a CLI-first environment (secrets / env vars) manager for personal\n" +
+			"and small-team projects. Env values are pulled from a self-hosted server\n" +
+			"you trust.",
+		Version:       version.Version,
+		SilenceUsage:  true,
+		SilenceErrors: true,
+
+		// Runnable so `coon` prints help (with its Usage block) instead of
+		// exiting silently; NoArgs keeps `coon <typo>` an error, not a no-op.
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return cmd.Help()
+		},
+	}
+
+	// Prints "coon <semver>" with no extra decoration.
+	cmd.SetVersionTemplate("coon {{.Version}}\n")
+
+	// Registered but unused in phase 1; phase 5 resolves them.
+	cmd.PersistentFlags().String("server", "", "server name from the local registry")
+	cmd.PersistentFlags().Bool("verbose", false, "print HTTP request lines to stderr")
+
+	return cmd
+}
+
+// Execute runs the root command with the process arguments. Errors are returned
+// unwrapped for main to print once; main maps them via ExitCodeFor.
+func Execute() error {
+	return NewRootCmd().Execute()
+}
