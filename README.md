@@ -1,46 +1,126 @@
-# coon
+<p align="center">
+  <img src="docs/assets/logo.png" alt="coon — a raccoon dozing over the edge of a wall" width="280">
+</p>
 
-CLI-first environment (secrets / env vars) manager for personal and small-team
-projects. Env values live on a **self-hosted server you trust**; one lightweight Go
-binary pulls them into `.env` / `.dev.vars` files. GitHub OAuth only, and only
-accounts an admin has pre-allotted a slot to — no self-signup. Written values are
-encrypted at rest, every access is audited, and writes are revision-checked so two
-people never silently overwrite each other.
+<h1 align="center">coon</h1>
 
-## What it is not
+<p align="center">
+  <strong>CLI-first environment (secrets / env vars) manager for personal and small-team projects.</strong><br>
+  Your <code>.env</code> files live on a server you own. One small Go binary keeps them honest.
+</p>
+
+<p align="center">
+  <a href="https://github.com/ABA-aadarsh/coon/releases"><img src="https://img.shields.io/badge/version-1.0.0-6e5f6f" alt="version 1.0.0"></a>
+  <a href="https://go.dev"><img src="https://img.shields.io/badge/Go-1.24-00ADD8?logo=go&logoColor=white" alt="Go 1.24"></a>
+  <img src="https://img.shields.io/badge/platforms-linux%20%C2%B7%20macOS%20%C2%B7%20windows-lightgrey" alt="linux, macOS, windows">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+</p>
+
+---
+
+**coon** is a sync engine for env files. The source of truth for
+`.env` / `.dev.vars` values is a server you host yourself — values stored
+AES-GCM-encrypted at rest under a deploy-time master key — and one static Go
+binary materialises them per `(app, environment)` and uploads your edits back.
+
+Integrity is a compare-and-swap, not a lock: every push carries the document
+revision it was derived from, and the server accepts it only while that
+revision is current. A stale push is rejected with both revisions reported,
+and reconciled deliberately via `coon resolve` — a silent overwrite is not an
+available outcome. Access is GitHub OAuth gated by *slots*: an admin pre-allots
+a slot to a GitHub username or email, first login binds the immutable numeric
+account id to it, and there is no self-signup path at all.
+
+## What it is — and what it is not
+
+coon is env-file sync + encryption-at-rest + audit for a team you administer.
+It is explicitly:
 
 - Not a Vault / Infisical replacement — no per-key ACLs, no PKI, no dynamic secrets.
 - Not a hosted SaaS — you deploy the server for your own team.
 - Not an auth provider, password manager, or general secret store.
 - Not a web product — the CLI is the product; the owner gets a minimal `/admin` UI.
 
-## Quickstart (user)
+If you need any of those four, coon will disappoint you on purpose; pick the
+right tool. If you want env files that are encrypted in one place you control,
+typed to your repo, and impossible to overwrite by accident — this is it.
 
-`coon` needs an admin to register the project on the server first.
+## Features
+
+- **One binary, no runtime** — static Go, < 10 MiB, windows / macOS / linux.
+- **Encrypted at rest** — AES-GCM on the server; values never appear in the audit log.
+- **No silent clobbering** — pushes are compare-and-swap on a document revision; a
+  diverged push produces a conflict file you settle with `coon resolve`.
+- **Every access audited** — who read/wrote which app-env, when, from where (metadata only).
+- **Slot-based access** — admins pre-allot GitHub accounts, then scope them per project.
+- **Local-only keys** — anything below a `# coon:local` marker is yours: never pushed,
+  survives `sync`, can shadow a server value without touching it.
+- **Adopt-first init** — `coon init` creates a project for admins, adopts one for users.
+- **Self-diagnosing CLI** — every failure logs a privacy-safe line locally;
+  `coon errors --top` shows what fails most.
+
+## Install
+
+Grab the binary for your platform from the
+[latest release](https://github.com/ABA-aadarsh/coon/releases)
+(`coon-windows-amd64.exe`, `coon-darwin-arm64`, `coon-linux-amd64`, …, with sha256
+sums) and drop it on your `PATH`. There is no auto-update: a new version is a new
+download. Or build it yourself:
+
+```bash
+cd cli && go build ./cmd/coon     # dev build
+bash scripts/build.sh 1.0.0       # release build, all 5 targets + size gate
+```
+
+A running coon **server** is required — see
+[Deploying the server](#deploying-the-server) if you're the one hosting it.
+
+## Quickstart
+
+An admin registers you and your project on the server first (there is no signup).
+Then, in your repo:
 
 ```bash
 coon server add work https://coon.example.com
 coon login --server work            # browser opens 127.0.0.1:<free port>
 
 # admins: creates the project + environments on the server.
-# users: adopts a project an admin already scoped to you.
+# users:  adopts a project an admin already scoped to you.
 coon init --server work --project acme --envs dev=.dev.vars,prod=.env
 coon app add api                    # creates/declares the app + writes .coon.api
 coon sync                           # writes .dev.vars (gitignored)
 ```
 
-Commit `.coon` and `.coon.api`. Edit `.dev.vars`, then `coon push`
-(revision-checked). A diverged push writes `.coon.api.conflict-resolve`;
-settle it with `coon resolve api --take local`. Keys below a
-`# coon:local` marker stay local: never pushed, they survive `sync`. A
-hand-written `.env`/`.dev.vars` is not destroyed on the first sync — its lines
-are kept under that local marker.
+Edit `.dev.vars`, then `coon push` (revision-checked). A diverged push writes
+`.coon.api.conflict-resolve`; settle it with `coon resolve api --take local`.
+A hand-written `.env`/`.dev.vars` is not destroyed on the first sync — its lines
+are kept under the `# coon:local` marker.
 
-Admin commands live under `coon admin` (slots, admins, projects, apps,
-environments, scopes, audit); `--json` on every list command. `coon <cmd> --help`
-is the reference for flags. Failed commands append a privacy-safe line to a
-local `errors.jsonl`; `coon errors --top` shows what fails most, `--since`
-filters, `COON_NO_ERROR_LOG=1` disables.
+| file | commit? | role |
+|---|---|---|
+| `.coon` | ✅ | project root: server name, project id, environments |
+| `.coon.<app>` | ✅ | app ↔ environment ↔ env-file mapping |
+| `.env` / `.dev.vars` | ❌ | generated; edit freely, `push` uploads the managed section |
+| `.coon.<app>.conflict-resolve` | ❌ | temporary conflict state |
+
+## Admin
+
+Admin commands live under `coon admin`: slots, admins, projects, apps,
+environments, scopes and audit — `--json` on every list command. The owner also
+gets a minimal `/admin` web UI. `coon <cmd> --help` is the reference for flags.
+
+## Deploying the server
+
+The server is a Cloudflare Worker (Hono + D1) with its own guide:
+[`server/README.md`](server/README.md) covers GitHub OAuth app setup, secrets,
+migrations, first boot and rollback. Roughly:
+
+```bash
+cd server && npm install
+wrangler secret put COON_MASTER_KEY    # + GitHub client id/secret, owner email
+npx wrangler d1 migrations apply coon --remote -c wrangler.local.toml
+npx wrangler deploy
+```
 
 ## Repository layout
 
@@ -48,7 +128,7 @@ filters, `COON_NO_ERROR_LOG=1` disables.
 server/   Cloudflare Worker — Hono + D1 (Drizzle), /api/v1 JSON API, owner /admin UI, daily cron
 cli/      Go CLI — single binary, one command tree, no shell injection
 scripts/  check.sh (full local gate), build.sh (release builds), e2e.sh / e2e.ps1 (integration harness)
-docs/     QA.md — first-run manual QA script
+docs/     QA.md — first-run manual QA script; assets/ — logo
 plans/    engineering specs; plans/README.md is the index
 ```
 
@@ -56,20 +136,23 @@ plans/    engineering specs; plans/README.md is the index
 
 - [`server/README.md`](server/README.md) — deploy the server: GitHub OAuth setup,
   secrets, migrations, first boot, rollback, known limitations.
-- [`DEVELOPMENT.md`](DEVELOPMENT.md) — local dev for both parts, scripts, gates.
 - [`docs/QA.md`](docs/QA.md) — first-run manual QA against a local server or a real
   deploy (the only place the real GitHub round-trip is exercised).
-- [`GOAL.md`](GOAL.md) / [`SPEC.md`](SPEC.md) — why it exists and what v1 covers.
 
-## Release
+## Contributing
 
-Server and CLI share one semver (`coon --version`). CLI binaries come from
-`bash scripts/build.sh <version>` → `cli/dist/` (5 targets, sha256 sums, 10 MiB size
-gate); a release is a git tag plus a GitHub Release with those files. There is no
-auto-update: download the new binary.
+`bash scripts/check.sh` is the whole local gate (lint, typecheck, tests with a
+zero-skip policy, CLI gofmt/vet/test, 5-target build + size gate) — same commands
+as CI. Engineering intent lives in `plans/`; changes to behavior should keep that
+index honest.
 
 ## Status
 
-v1 — feature-complete for file generation (release version `1.0.0`). No machine
-tokens / CI auth, no `coon exec`, no secret rotation (see
-`plans/17-open-questions.md`). No license file has been added to this repository yet.
+v1 — feature-complete for file generation (release version `1.0.0`). Planned
+non-goals for now: machine tokens / CI auth, `coon exec`, secret rotation (see
+[`plans/17-open-questions.md`](plans/17-open-questions.md)).
+
+## License
+
+Released under the [MIT License](LICENSE) — use it however you like, just keep
+the copyright notice.
