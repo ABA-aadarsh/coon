@@ -12,5 +12,10 @@ import (
 // DefaultTimeout bounds every call, including a retry attempt.
 const DefaultTimeout = 10 * time.Second
 
+// OAuthPostTimeout bounds the OAuth callback POST, which is slower than every
+// other call: server-side it chains two GitHub round-trips (code exchange,
+// user fetch) before answering. 2026-12-16: raised from DefaultTimeout.
+const OAuthPostTimeout = 20 * time.Second
+
 // APIVersion is the only server API version this CLI speaks.
 const APIVersion = "v1"

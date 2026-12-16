@@ -96,9 +96,26 @@ type oauthCallbackRequest struct {
 }
 
 // OAuthCallback exchanges the captured authorization code for a session.
+// Its POST alone gets OAuthPostTimeout: the server chains two GitHub
+// round-trips before answering, so the stock 10s cap is too tight. The bound
+// is enforced even when c.HTTP carries a shorter Timeout (http.Client.Timeout
+// cuts off below its own value regardless of the context deadline), by
+// shallow-copying the client with a raised timeout for this call.
 func (c *Client) OAuthCallback(ctx context.Context, code, codeVerifier, state string) (LoginResponse, error) {
 	var login LoginResponse
 	body := oauthCallbackRequest{Code: code, CodeVerifier: codeVerifier, State: state}
+
+	ctx, cancel := context.WithTimeout(ctx, OAuthPostTimeout)
+	defer cancel()
+	base := c.httpClient()
+	if base.Timeout < OAuthPostTimeout {
+		raised := *base
+		raised.Timeout = OAuthPostTimeout
+		scoped := *c
+		scoped.HTTP = &raised
+		c = &scoped
+	}
+
 	if err := c.Do(ctx, http.MethodPost, "/api/v1/oauth/callback", body, &login); err != nil {
 		return LoginResponse{}, err
 	}

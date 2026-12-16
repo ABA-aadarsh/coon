@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // testClient returns a client pointed at baseURL whose idle connections are
@@ -507,5 +508,27 @@ func TestMeDecodesScopes(t *testing.T) {
 	scope := me.Scopes[0]
 	if scope.ProjectID != "p1" || scope.ProjectName != "acme" || !scope.CanRead || !scope.CanWrite || len(scope.AppIDs) != 0 {
 		t.Errorf("unexpected scope: %+v", scope)
+	}
+}
+
+// TestOAuthCallbackRaisesShortClientTimeout proves the callback POST runs with
+// OAuthPostTimeout even when the client carries a shorter http.Client.Timeout:
+// http.Client.Timeout would otherwise cut the request off first regardless of
+// any longer context deadline. The paired Me call shows the short timeout
+// still governs every other endpoint.
+func TestOAuthCallbackRaisesShortClientTimeout(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(50 * time.Millisecond)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"token":"tok","expiresAt":1730000000000,"user":{"id":"u1","email":"a@b.com","role":"user"}}`)
+	}))
+	defer srv.Close()
+
+	c := &Client{BaseURL: srv.URL, HTTP: &http.Client{Timeout: 5 * time.Millisecond}}
+	if _, err := c.OAuthCallback(context.Background(), "code", "verifier", "state"); err != nil {
+		t.Fatalf("OAuthCallback blocked by the short client timeout: %v", err)
+	}
+	if _, err := c.Me(context.Background()); err == nil {
+		t.Error("Me unexpectedly beat the 5ms timeout — the raise leaked beyond the callback")
 	}
 }
