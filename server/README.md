@@ -10,12 +10,12 @@ serves them to the CLI.
 - One daily cron (`0 3 * * *`, 03:00 UTC): audit retention, expired sessions, expired
   OAuth challenges, stale rate-limit buckets.
 
-Local development lives in `../DEVELOPMENT.md`. This file is the operator guide.
+This file is the operator guide; local development docs are kept off-repo.
 
 ## Prerequisites
 
 - Cloudflare account; a `workers.dev` subdomain is enough, a custom domain is optional.
-- Node ≥ 20 + npm (wrangler comes from `server/devDependencies`; no global installs).
+- Node ≥ 22.12 + npm (wrangler requires it; no global installs).
 - A GitHub account (the OAuth App is created under it).
 - A base64 tool for the master key (`openssl`, or any equivalent).
 
@@ -76,7 +76,7 @@ npx wrangler login          # once per machine
    else fails at boot. Generate it once and store it — see [Secrets](#secrets).
 
    `wrangler.toml` defines `[env.production]`, so `--env production` targets the
-   same `coon` worker with production vars (see `plans/16-release.md`).
+   same `coon` worker with production vars.
 
 4. **Apply migrations**
 
@@ -118,8 +118,8 @@ npx wrangler deploy --env production -c wrangler.local.toml
 
 - Migrations run **before** the deploy, never after.
 - Secrets do not need re-uploading unless they changed.
-- Release checklist: `scripts/check.sh` green, `docs/QA.md` passed against the real
-  deploy (including a real second-account GitHub login),
+- Release checklist: `scripts/check.sh` green, a manual first-run QA pass against
+  the real deploy (including a real second-account GitHub login),
   `npx wrangler secret list --env production -c wrangler.local.toml` shows all four, cron observed running
   once in prod, then the git tag + GitHub Release.
 
@@ -184,8 +184,7 @@ committed migration file.
 - One environment per directory via `.coon.<app>`; multi-env same-dir needs `--out`
   one-offs.
 - CLI loopback binds an OS-chosen free port (`--port` overrides); GitHub ignores the loopback port.
-- No secret rotation UI (manual re-encrypt script is a v2 item; documented as
-  follow-up in `plans/17-open-questions.md`).
+- No secret rotation UI (a manual re-encrypt script lands in v2).
 
 ## Versioning
 

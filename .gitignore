@@ -22,3 +22,11 @@ server/dist-ci/
 server/coverage/
 # machine-local wrangler config with real account resource ids (see server/README.md)
 server/wrangler.local.toml
+
+# internal engineering docs — local only by owner decision 2026-12-16, never pushed
+plans/
+GOAL.md
+SPEC.md
+PHASES.md
+DEVELOPMENT.md
+docs/QA.md

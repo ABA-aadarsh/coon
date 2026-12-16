@@ -127,30 +127,26 @@ npx wrangler deploy
 ```
 server/   Cloudflare Worker — Hono + D1 (Drizzle), /api/v1 JSON API, owner /admin UI, daily cron
 cli/      Go CLI — single binary, one command tree, no shell injection
+docs/     assets/ — logo
 scripts/  check.sh (full local gate), build.sh (release builds), e2e.sh / e2e.ps1 (integration harness)
-docs/     QA.md — first-run manual QA script; assets/ — logo
-plans/    engineering specs; plans/README.md is the index
 ```
 
 ## Documentation
 
 - [`server/README.md`](server/README.md) — deploy the server: GitHub OAuth setup,
   secrets, migrations, first boot, rollback, known limitations.
-- [`docs/QA.md`](docs/QA.md) — first-run manual QA against a local server or a real
-  deploy (the only place the real GitHub round-trip is exercised).
 
 ## Contributing
 
 `bash scripts/check.sh` is the whole local gate (lint, typecheck, tests with a
 zero-skip policy, CLI gofmt/vet/test, 5-target build + size gate) — same commands
-as CI. Engineering intent lives in `plans/`; changes to behavior should keep that
-index honest.
+as CI. The detailed engineering plans are kept off-repo; open an issue before a
+behavior change so we can align on intent first.
 
 ## Status
 
 v1 — feature-complete for file generation (release version `1.0.0`). Planned
-non-goals for now: machine tokens / CI auth, `coon exec`, secret rotation (see
-[`plans/17-open-questions.md`](plans/17-open-questions.md)).
+non-goals for now: machine tokens / CI auth, `coon exec`, secret rotation.
 
 ## License
 
