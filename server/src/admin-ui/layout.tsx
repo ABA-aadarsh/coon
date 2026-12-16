@@ -39,13 +39,13 @@ export const OK_MESSAGES: Readonly<Record<string, string>> = {
 export const ERROR_MESSAGES: Readonly<Record<string, string>> = {
   UNAUTHORIZED: "session missing or expired — log in again",
   FORBIDDEN: "not permitted",
-  SLOT_NOT_FOUND: "no slot for that email — create one first",
-  SUB_MISMATCH: "account no longer matches its slot — reset the slot",
+  SLOT_NOT_FOUND: "no slot for that account — create one first",
+  ACCOUNT_MISMATCH: "account no longer matches its slot — reset the slot",
   VALIDATION: "check the values you entered",
   NOT_FOUND: "not found",
   CONFLICT: "that already exists",
   RATE_LIMITED: "too many attempts — wait a few minutes",
-  OAUTH_FAILED: "google login failed",
+  OAUTH_FAILED: "github login failed",
   BAD_STATE: "login state is missing or expired",
   SERVER_ERROR: "something went wrong",
   CSRF: "form expired — reload the page and submit again",
@@ -82,6 +82,17 @@ export function flashMessage(
 /** ISO-8601 UTC, second precision — stable and unambiguous in tables. */
 export function formatTime(ms: number): string {
   return `${new Date(ms).toISOString().replace("T", " ").slice(0, 19)}Z`;
+}
+
+/**
+ * How a user is named in the UI: email when the slot has one, otherwise the
+ * GitHub login (a slot created from a login has no email until it is claimed).
+ */
+export function displayUser(user: {
+  readonly email: string | null;
+  readonly githubLogin: string | null;
+}): string {
+  return user.email ?? user.githubLogin ?? "—";
 }
 
 /**
@@ -172,7 +183,7 @@ export function Layout(props: TLayoutProps) {
                 </a>
               ))}
             </nav>
-            <span class="who">logged in as {chrome.user.email}</span>
+            <span class="who">logged in as {displayUser(chrome.user)}</span>
             <form class="inline" method="post" action="/admin/logout">
               {csrfField(chrome.csrf)}
               <button type="submit">log out</button>

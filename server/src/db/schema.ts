@@ -13,9 +13,13 @@ import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqli
 
 export const users = sqliteTable("users", {
   id: text("id").primaryKey(),
-  email: text("email").notNull().unique(),
-  // NULL = slot not yet claimed; first successful login binds the Google `sub`.
-  googleSub: text("google_sub").unique(),
+  // NULL only for a slot created from a GitHub login and not yet claimed; the
+  // first successful login fills it from the primary verified GitHub email.
+  email: text("email").unique(),
+  // Slot key when an admin creates the slot from a GitHub username (lowercased).
+  githubLogin: text("github_login").unique(),
+  // NULL = slot not yet claimed; first successful login binds the GitHub id.
+  githubId: text("github_id").unique(),
   name: text("name"),
   role: text("role", { enum: ["owner", "admin", "user"] }).notNull(),
   createdAt: integer("created_at").notNull(),
@@ -134,6 +138,9 @@ export const oauthChallenges = sqliteTable("oauth_challenges", {
   codeChallenge: text("code_challenge").notNull(),
   // NULL for the CLI flow (verifier never leaves the client); set for the web flow.
   codeVerifier: text("code_verifier"),
+  // Redirect registered with GitHub for this attempt. CLI logins use a loopback
+  // URL on an ephemeral port, so the exchange must reuse the stored value.
+  redirectUri: text("redirect_uri").notNull(),
   createdAt: integer("created_at").notNull(),
   expiresAt: integer("expires_at").notNull(),
 });

@@ -62,6 +62,7 @@ export async function validate(db: TDb, token: string): Promise<TUser | null> {
       expiresAt: sessions.expiresAt,
       id: users.id,
       email: users.email,
+      githubLogin: users.githubLogin,
       name: users.name,
       role: users.role,
       createdAt: users.createdAt,
@@ -84,6 +85,7 @@ export async function validate(db: TDb, token: string): Promise<TUser | null> {
   return {
     id: row.id,
     email: row.email,
+    githubLogin: row.githubLogin,
     name: row.name,
     role: row.role,
     createdAt: row.createdAt,

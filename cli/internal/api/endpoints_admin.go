@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 )
 
 // The admin surface from plans/05-server-api.md. Every method is a thin typed
@@ -13,24 +14,49 @@ import (
 // error keeps the *Error envelope so the command layer can map it.
 
 // AdminUser is one user row as the admin endpoints return it (TUser in
-// plans/02-data-model.md). Name is null for a slot that never logged in.
+// plans/02-data-model.md). Email is null for a slot created from a login and not
+// yet claimed, and Name is null for a slot that never logged in.
 type AdminUser struct {
-	ID        string  `json:"id"`
-	Email     string  `json:"email"`
-	Name      *string `json:"name"`
-	Role      string  `json:"role"`
-	CreatedAt int64   `json:"createdAt"`
-	UpdatedAt int64   `json:"updatedAt"`
+	ID          string  `json:"id"`
+	Email       string  `json:"email"`
+	GitHubLogin string  `json:"githubLogin"`
+	Name        *string `json:"name"`
+	Role        string  `json:"role"`
+	CreatedAt   int64   `json:"createdAt"`
+	UpdatedAt   int64   `json:"updatedAt"`
+}
+
+// Display names the user by email, falling back to the GitHub login and then id.
+func (u AdminUser) Display() string {
+	if u.Email != "" {
+		return u.Email
+	}
+	if u.GitHubLogin != "" {
+		return u.GitHubLogin
+	}
+	return u.ID
 }
 
 // Slot is one row of GET /api/v1/admin/slots: a user plus its bound status.
 type Slot struct {
-	ID        string  `json:"id"`
-	Email     string  `json:"email"`
-	Name      *string `json:"name"`
-	Role      string  `json:"role"`
-	Claimed   bool    `json:"claimed"`
-	CreatedAt int64   `json:"createdAt"`
+	ID          string  `json:"id"`
+	Email       string  `json:"email"`
+	GitHubLogin string  `json:"githubLogin"`
+	Name        *string `json:"name"`
+	Role        string  `json:"role"`
+	Claimed     bool    `json:"claimed"`
+	CreatedAt   int64   `json:"createdAt"`
+}
+
+// Display names the slot by email, falling back to the GitHub login and then id.
+func (s Slot) Display() string {
+	if s.Email != "" {
+		return s.Email
+	}
+	if s.GitHubLogin != "" {
+		return s.GitHubLogin
+	}
+	return s.ID
 }
 
 // SlotsResponse is GET /api/v1/admin/slots.
@@ -76,7 +102,7 @@ type Environment struct {
 }
 
 // ScopeRow is one scope as GET /api/v1/admin/scopes returns it: the ZScope
-// fields plus the joined user email and project name.
+// fields plus the joined user identity and project name.
 type ScopeRow struct {
 	ID          string   `json:"id"`
 	UserID      string   `json:"userId"`
@@ -85,7 +111,19 @@ type ScopeRow struct {
 	CanWrite    bool     `json:"canWrite"`
 	AppIDs      []string `json:"appIds"`
 	UserEmail   string   `json:"userEmail"`
+	UserLogin   string   `json:"userLogin"`
 	ProjectName string   `json:"projectName"`
+}
+
+// UserDisplay names the scoped user by email, falling back to the login and id.
+func (s ScopeRow) UserDisplay() string {
+	if s.UserEmail != "" {
+		return s.UserEmail
+	}
+	if s.UserLogin != "" {
+		return s.UserLogin
+	}
+	return s.UserID
 }
 
 // ScopesResponse is GET /api/v1/admin/scopes.
@@ -149,15 +187,23 @@ func (c *Client) AdminSlotsList(ctx context.Context) (SlotsResponse, error) {
 	return out, nil
 }
 
-// AdminSlotCreate creates an unclaimed slot (role "user") for email.
-func (c *Client) AdminSlotCreate(ctx context.Context, email, name string) (AdminUser, error) {
+// AdminSlotCreate creates an unclaimed slot (role "user") for an email or a
+// GitHub login: a value containing "@" is stored as the email, anything else as
+// the login.
+func (c *Client) AdminSlotCreate(ctx context.Context, identity, name string) (Slot, error) {
 	body := struct {
-		Email string `json:"email"`
-		Name  string `json:"name,omitempty"`
-	}{Email: email, Name: name}
-	var out AdminUser
+		Email       string `json:"email,omitempty"`
+		GitHubLogin string `json:"githubLogin,omitempty"`
+		Name        string `json:"name,omitempty"`
+	}{Name: name}
+	if strings.Contains(identity, "@") {
+		body.Email = identity
+	} else {
+		body.GitHubLogin = identity
+	}
+	var out Slot
 	if err := c.Do(ctx, http.MethodPost, "/api/v1/admin/slots", body, &out); err != nil {
-		return AdminUser{}, err
+		return Slot{}, err
 	}
 	return out, nil
 }
@@ -167,7 +213,7 @@ func (c *Client) AdminSlotDelete(ctx context.Context, userID string) error {
 	return c.Do(ctx, http.MethodDelete, "/api/v1/admin/slots/"+url.PathEscape(userID), nil, nil)
 }
 
-// AdminSlotReset unbinds the Google account from a slot so the next login
+// AdminSlotReset unbinds the GitHub account from a slot so the next login
 // rebinds it.
 func (c *Client) AdminSlotReset(ctx context.Context, userID string) error {
 	return c.Do(ctx, http.MethodPost, "/api/v1/admin/slots/"+url.PathEscape(userID)+"/reset", nil, nil)

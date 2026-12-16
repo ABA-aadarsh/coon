@@ -29,7 +29,7 @@ export const ZAuditAction = z.enum([
   "env.read",
   "env.write",
   "env.force_write",
-  "slot.sub_mismatch",
+  "slot.account_mismatch",
 ]);
 
 export type TAuditAction = z.infer<typeof ZAuditAction>;

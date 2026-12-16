@@ -1,12 +1,13 @@
 import type { TSlot } from "../../routes/admin/slots";
 import type { TUser } from "../../types";
 import { csrfField } from "../csrf";
-import { confirmKey, formatTime, Layout, type TFlash } from "../layout";
+import { confirmKey, displayUser, formatTime, Layout, type TFlash } from "../layout";
 
 /**
  * Slots page (plans/11-admin-ui.md): the users table, an unclaimed-by-default
- * create form, and JS-free two-step delete/reset. The owner row is listed but
- * carries no actions (owner is immutable).
+ * create form, and JS-free two-step delete/reset. A slot may be identified by an
+ * email or a GitHub login; the owner row is listed but carries no actions (owner
+ * is immutable).
  */
 
 export type TSlotsProps = {
@@ -22,13 +23,14 @@ export function SlotsPage(props: TSlotsProps) {
     <Layout title="slots" user={props.user} csrf={props.csrf} flash={props.flash}>
       <h1>Slots</h1>
       <p class="muted">
-        a slot exists before first login; it binds the Google account on the first successful login.
+        a slot exists before first login; it binds the GitHub account on the first successful login.
+        create it with the person's GitHub username or email address.
       </p>
 
       <table>
         <thead>
           <tr>
-            <th>email</th>
+            <th>user</th>
             <th>claimed</th>
             <th>name</th>
             <th>role</th>
@@ -39,7 +41,7 @@ export function SlotsPage(props: TSlotsProps) {
         <tbody>
           {props.slots.map((slot) => (
             <tr key={slot.id}>
-              <td>{slot.email}</td>
+              <td>{displayUser(slot)}</td>
               <td>
                 {slot.claimed ? <span class="badge">claimed</span> : <span class="muted">no</span>}
               </td>
@@ -62,7 +64,8 @@ export function SlotsPage(props: TSlotsProps) {
       <form method="post" action="/admin/slots/create">
         {csrfField(props.csrf)}
         <label>
-          email <input type="email" name="email" required size={32} />
+          github username or email{" "}
+          <input type="text" name="identity" required size={32} autocomplete="off" />
         </label>
         <label>
           name (optional) <input type="text" name="name" maxlength={128} size={20} />

@@ -29,6 +29,11 @@ type InitOptions struct {
 	ProjectName string
 	// ProjectID is a UUID; generated locally when empty.
 	ProjectID string
+	// ResolveProject is called with the final name and environments when
+	// ProjectID is empty. The command layer uses it to create or adopt the
+	// server-side project (and its environments) and return its UUID. Nil keeps
+	// init offline: a local UUID is generated instead.
+	ResolveProject func(name string, envs []Environment) (string, error)
 	// Environments defaults to DefaultEnvironments when empty. In interactive
 	// mode an empty list is prompted for (blank answer = default).
 	Environments []Environment
@@ -82,14 +87,31 @@ func Init(opts InitOptions) (*InitResult, error) {
 		return nil, err
 	}
 
+	// Refuse before touching the server: an existing project must not be
+	// half-written, and nothing is created server-side for a doomed init.
+	root, discoverErr := Discover(dir)
+	if discoverErr == nil && !opts.Force {
+		return nil, fmt.Errorf("%w at %s; pass --force to write .coon anyway", ErrAlreadyInProject, root)
+	}
+	if discoverErr != nil && !errors.Is(discoverErr, ErrNotInProject) {
+		return nil, discoverErr
+	}
+
 	id := strings.TrimSpace(opts.ProjectID)
 	generated := false
 	if id == "" {
-		id, err = NewUUID()
-		if err != nil {
-			return nil, err
+		if opts.ResolveProject != nil {
+			id, err = opts.ResolveProject(name, envs)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			id, err = NewUUID()
+			if err != nil {
+				return nil, err
+			}
+			generated = true
 		}
-		generated = true
 	}
 
 	cfg := &Config{
@@ -102,14 +124,6 @@ func Init(opts InitOptions) (*InitResult, error) {
 	data, err := encodeManifest(cfg)
 	if err != nil {
 		return nil, err
-	}
-
-	root, discoverErr := Discover(dir)
-	if discoverErr == nil && !opts.Force {
-		return nil, fmt.Errorf("%w at %s; pass --force to write .coon anyway", ErrAlreadyInProject, root)
-	}
-	if discoverErr != nil && !errors.Is(discoverErr, ErrNotInProject) {
-		return nil, discoverErr
 	}
 
 	cfgPath := filepath.Join(dir, FileName)

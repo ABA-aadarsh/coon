@@ -90,6 +90,7 @@ export function authMiddleware(): MiddlewareHandler<HonoAppEnv> {
         expiresAt: sessions.expiresAt,
         id: users.id,
         email: users.email,
+        githubLogin: users.githubLogin,
         name: users.name,
         role: users.role,
         createdAt: users.createdAt,
@@ -112,6 +113,7 @@ export function authMiddleware(): MiddlewareHandler<HonoAppEnv> {
     const user: TUser = {
       id: row.id,
       email: row.email,
+      githubLogin: row.githubLogin,
       name: row.name,
       role: row.role,
       createdAt: row.createdAt,

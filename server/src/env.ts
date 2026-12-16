@@ -37,8 +37,8 @@ export const ZServerEnv = z.object({
     .regex(EMAIL_PATTERN, EMAIL_MESSAGE)
     .transform((email) => email.toLowerCase()),
   COON_MASTER_KEY: z.string().refine(isBase64Of32Bytes, { message: MASTER_KEY_MESSAGE }),
-  COON_GOOGLE_CLIENT_ID: z.string().min(1),
-  COON_GOOGLE_CLIENT_SECRET: z.string().min(1),
+  COON_GITHUB_CLIENT_ID: z.string().trim().min(1),
+  COON_GITHUB_CLIENT_SECRET: z.string().trim().min(1),
   /**
    * Deployment tier. `wrangler.toml` [vars] sets "development" locally and
    * "production" at deploy; the e2e token guard in `middleware/auth.ts` reads it.

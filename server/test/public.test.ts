@@ -39,7 +39,7 @@ describe("public routes", () => {
     expect(JSON.parse(raw)).toEqual({
       serverName: "coon",
       apiVersion: "v1",
-      googleClientId: "test-client-id",
+      githubClientId: "test-client-id",
     });
   });
 
@@ -52,9 +52,9 @@ describe("public routes", () => {
     // The boot guard runs once per isolate; this file's first request already
     // triggered it, so the owner row must exist in the real D1 database.
     const owner = await env.DB.prepare(
-      "SELECT email, role, google_sub FROM users WHERE role = 'owner'",
-    ).first<{ email: string; role: string; google_sub: string | null }>();
-    expect(owner).toEqual({ email: "owner@test.dev", role: "owner", google_sub: null });
+      "SELECT email, role, github_id FROM users WHERE role = 'owner'",
+    ).first<{ email: string; role: string; github_id: string | null }>();
+    expect(owner).toEqual({ email: "owner@test.dev", role: "owner", github_id: null });
 
     const meta = await env.DB.prepare("SELECT server_name FROM server_meta WHERE id = 1").first<{
       server_name: string;

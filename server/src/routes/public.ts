@@ -29,7 +29,7 @@ publicRoutes.get("/api/v1/config", async (c) => {
     serverName: meta?.serverName ?? env.COON_SERVER_NAME,
     apiVersion: "v1",
     // Never the secret: only the client id is public (plans/05-server-api.md).
-    googleClientId: env.COON_GOOGLE_CLIENT_ID,
+    githubClientId: env.COON_GITHUB_CLIENT_ID,
   });
   return c.json(config);
 });

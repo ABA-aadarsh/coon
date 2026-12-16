@@ -3,5 +3,5 @@
 COON_SERVER_NAME=coon-dev
 COON_OWNER_EMAIL=owner@example.com
 COON_MASTER_KEY=replace-with-base64-of-32-bytes
-COON_GOOGLE_CLIENT_ID=replace-with-google-client-id
-COON_GOOGLE_CLIENT_SECRET=replace-with-google-client-secret
+COON_GITHUB_CLIENT_ID=replace-with-github-client-id
+COON_GITHUB_CLIENT_SECRET=replace-with-github-client-secret

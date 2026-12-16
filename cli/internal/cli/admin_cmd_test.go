@@ -56,7 +56,7 @@ func TestAdminSlotAddAndList(t *testing.T) {
 	if code != ExitOK {
 		t.Fatalf("slot list exit = %d (stderr: %s)", code, stderr)
 	}
-	for _, want := range []string{"email", "claimed", "role", "created", "a@b.com", "no", "user", "2024-01-01"} {
+	for _, want := range []string{"user", "claimed", "role", "created", "a@b.com", "no", "user", "2024-01-01"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("slot list %q missing %q", stdout, want)
 		}
@@ -72,6 +72,33 @@ func TestAdminSlotAddAndList(t *testing.T) {
 	}
 	if len(slots.Slots) != 1 || slots.Slots[0].Email != "a@b.com" {
 		t.Errorf("--json slots = %+v", slots)
+	}
+}
+
+func TestAdminSlotAddWithGitHubLogin(t *testing.T) {
+	var gotCreate map[string]any
+	srv := newTestServer(t, map[string]http.HandlerFunc{
+		"POST /api/v1/admin/slots": func(w http.ResponseWriter, r *http.Request) {
+			decodeBody(t, r, &gotCreate)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, `{"id":"u10","email":null,"githubLogin":"octocat","name":null,"role":"user","claimed":false,"createdAt":1704067200000}`)
+		},
+	})
+	adminEnv(t, srv.URL)
+
+	stdout, stderr, code := run(t, "admin", "slot", "add", "octocat")
+	if code != ExitOK {
+		t.Fatalf("slot add exit = %d (stderr: %s)", code, stderr)
+	}
+	if want := "created slot octocat\n"; stdout != want {
+		t.Errorf("stdout = %q, want %q", stdout, want)
+	}
+	if gotCreate["githubLogin"] != "octocat" {
+		t.Errorf("slot create body = %v", gotCreate)
+	}
+	if _, present := gotCreate["email"]; present {
+		t.Errorf("slot create body must not carry an email: %v", gotCreate)
 	}
 }
 

@@ -7,8 +7,8 @@ const TEST_BINDINGS: Record<string, string> = {
   COON_OWNER_EMAIL: "owner@test.dev",
   // base64 of the 32 ASCII bytes "0123456789abcdef0123456789abcdef"
   COON_MASTER_KEY: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
-  COON_GOOGLE_CLIENT_ID: "test-client-id",
-  COON_GOOGLE_CLIENT_SECRET: "test-secret",
+  COON_GITHUB_CLIENT_ID: "test-client-id",
+  COON_GITHUB_CLIENT_SECRET: "test-secret",
 };
 
 /** Drizzle migrations, read here in Node and passed into the worker as a binding. */

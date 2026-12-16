@@ -11,7 +11,7 @@ import {
 } from "../../lib/errors";
 import { authMiddleware, type HonoAppEnv } from "../../middleware/auth";
 import { requireAdmin } from "../../middleware/require-role";
-import { type TScope, type TUser, ZEmail, ZId, ZScope } from "../../types";
+import { type TScope, type TUser, ZEmail, ZGithubLogin, ZId, ZScope } from "../../types";
 import { auditContext, recordAdminEvent, type TAdminAuditContext } from "./audit";
 
 /**
@@ -23,7 +23,8 @@ import { auditContext, recordAdminEvent, type TAdminAuditContext } from "./audit
 
 /** A scope row plus the joined names the admin UI renders (plans/05-server-api.md). */
 export const ZScopeWithNames = ZScope.extend({
-  userEmail: ZEmail,
+  userEmail: ZEmail.nullable(),
+  userLogin: ZGithubLogin.nullable(),
   projectName: z.string(),
 });
 
@@ -87,6 +88,7 @@ export async function listScopes(db: TDb, query: TScopeQuery): Promise<readonly 
       createdAt: scopes.createdAt,
       updatedAt: scopes.updatedAt,
       userEmail: users.email,
+      userLogin: users.githubLogin,
       projectName: projects.name,
     })
     .from(scopes)
@@ -110,6 +112,7 @@ export async function listScopes(db: TDb, query: TScopeQuery): Promise<readonly 
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     userEmail: row.userEmail,
+    userLogin: row.userLogin,
     projectName: row.projectName,
   }));
 }
@@ -238,8 +241,7 @@ export async function setScope(
     "scope.set",
     {
       projectId: scope.projectId,
-      targetUserId: target.id,
-      targetEmail: target.email,
+      ...targetMeta(target.id, target),
       canRead: scope.canRead,
       canWrite: scope.canWrite,
       appIds: scope.appIds,
@@ -264,7 +266,7 @@ export async function deleteScope(
   }
 
   const [target] = await db
-    .select({ email: users.email })
+    .select({ email: users.email, githubLogin: users.githubLogin })
     .from(users)
     .where(eq(users.id, scope.userId))
     .limit(1);
@@ -278,13 +280,27 @@ export async function deleteScope(
     "scope.deleted",
     {
       projectId: scope.projectId,
-      targetUserId: scope.userId,
-      targetEmail: target?.email ?? null,
+      ...targetMeta(scope.userId, target),
     },
     context,
   );
 
   return { ok: true };
+}
+
+/** Audit meta for a scoped target: only the identity fields present. */
+function targetMeta(
+  userId: string,
+  target: { readonly email: string | null; readonly githubLogin: string | null } | undefined,
+): Record<string, string> {
+  const meta: Record<string, string> = { targetUserId: userId };
+  if (target?.email != null) {
+    meta.targetEmail = target.email;
+  }
+  if (target?.githubLogin != null) {
+    meta.targetLogin = target.githubLogin;
+  }
+  return meta;
 }
 
 /** zod issues -> the shared v1 `VALIDATION` envelope (plans/01-standards.md). */

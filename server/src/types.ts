@@ -4,7 +4,7 @@ import { z } from "zod";
 export const ZConfigResponse = z.object({
   serverName: z.string(),
   apiVersion: z.literal("v1"),
-  googleClientId: z.string(),
+  githubClientId: z.string(),
 });
 
 export type TConfigResponse = z.infer<typeof ZConfigResponse>;
@@ -29,6 +29,18 @@ export type TEmail = z.infer<typeof ZEmail>;
 export const ZId = z.string().uuid();
 
 export type TId = z.infer<typeof ZId>;
+
+/**
+ * GitHub username as `users.github_login` stores it. GitHub logins are
+ * case-insensitive; input is lowercased and must be 1-39 chars of alphanumerics
+ * and single hyphens, never starting or ending with a hyphen.
+ */
+export const ZGithubLogin = z
+  .string()
+  .regex(/^(?!.*--)[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/, "invalid github login")
+  .transform((login) => login.toLowerCase());
+
+export type TGithubLogin = z.infer<typeof ZGithubLogin>;
 
 export const ZEnvKey = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "invalid env key");
 
@@ -55,7 +67,9 @@ export type TEnvMap = z.infer<typeof ZEnvMap>;
 
 export const ZUser = z.object({
   id: ZId,
-  email: ZEmail,
+  // Null until a slot created from a GitHub login is claimed.
+  email: ZEmail.nullable(),
+  githubLogin: ZGithubLogin.nullable(),
   name: z.string().nullable(),
   role: ZRole,
   createdAt: z.number(),

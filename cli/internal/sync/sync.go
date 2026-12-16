@@ -295,8 +295,16 @@ func (r *runner) syncTarget(app *project.AppConfig, appRef api.AppRef, envRef ap
 		return res, nil
 	}
 	var local []string
+	adopted := 0
 	if haveFile {
-		_, local, _ = dotenv.SplitLocal(string(existing))
+		if dotenv.IsManaged(string(existing)) {
+			_, local, _ = dotenv.SplitLocal(string(existing))
+		} else {
+			// First sync over a hand-written file: keep every line, but as
+			// local-only content. Nothing is uploaded without an explicit push.
+			local = dotenv.AdoptUnmanaged(string(existing))
+			adopted = countNonBlank(local)
+		}
 	}
 
 	managed, localLines, shadowed := buildLocalSection(env.Values, local, env.Revision)
@@ -316,8 +324,24 @@ func (r *runner) syncTarget(app *project.AppConfig, appRef api.AppRef, envRef ap
 		res.Code = CodeFailure
 		return res, nil
 	}
+	if adopted > 0 {
+		r.warn("%s: kept %d existing line(s) under %q; nothing was uploaded — move keys above the marker and run `coon push` to share them",
+			app.App.Name, adopted, dotenv.LocalMarkerLine)
+	}
 	r.print("%s → %s (rev %d)", res.App, res.Filename, env.Revision)
 	return res, nil
+}
+
+// countNonBlank counts the meaningful lines of an adopted local section, for
+// the first-sync warning.
+func countNonBlank(lines []string) int {
+	n := 0
+	for _, line := range lines {
+		if strings.TrimSpace(line) != "" {
+			n++
+		}
+	}
+	return n
 }
 
 // buildLocalSection returns the managed values (server keys minus shadowed
@@ -426,7 +450,7 @@ func codeFor(err error) Code {
 		switch apiErr.Code {
 		case "UNAUTHORIZED":
 			return CodeAuth
-		case "FORBIDDEN", "SLOT_NOT_FOUND", "SUB_MISMATCH":
+		case "FORBIDDEN", "SLOT_NOT_FOUND", "ACCOUNT_MISMATCH":
 			return CodeForbidden
 		case "CONFLICT":
 			return CodeConflict

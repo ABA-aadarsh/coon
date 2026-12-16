@@ -123,8 +123,8 @@ try {
     "COON_SERVER_NAME=coon-e2e",
     "COON_OWNER_EMAIL=owner@test.dev",
     "COON_MASTER_KEY=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
-    "COON_GOOGLE_CLIENT_ID=test-client-id",
-    "COON_GOOGLE_CLIENT_SECRET=test-secret",
+    "COON_GITHUB_CLIENT_ID=test-client-id",
+    "COON_GITHUB_CLIENT_SECRET=test-secret",
     "COON_E2E_ALLOW_TOKEN=$OwnerToken"
   ) | Set-Content -Path $devVars -Encoding ASCII
 
@@ -166,10 +166,10 @@ try {
 
   # One line: the cmd wrapper around wrangler truncates a --command argument at
   # the first newline, which D1 would report as "incomplete input".
-  $seedSql = "INSERT INTO users (id,email,google_sub,name,role,created_at,updated_at) VALUES " +
-    "('$UserId','e2e-user@test.dev',NULL,NULL,'user',$now,$now)," +
-    "('$WriteOnlyId','e2e-writeonly@test.dev',NULL,NULL,'user',$now,$now)," +
-    "('$NoScopeId','e2e-noscope@test.dev',NULL,NULL,'user',$now,$now); " +
+  $seedSql = "INSERT INTO users (id,email,github_login,github_id,name,role,created_at,updated_at) VALUES " +
+    "('$UserId','e2e-user@test.dev',NULL,NULL,NULL,'user',$now,$now)," +
+    "('$WriteOnlyId','e2e-writeonly@test.dev',NULL,NULL,NULL,'user',$now,$now)," +
+    "('$NoScopeId','e2e-noscope@test.dev',NULL,NULL,NULL,'user',$now,$now); " +
     "INSERT INTO sessions (token_hash,user_id,created_at,expires_at) " +
     "SELECT '$(Get-Sha256Hex $OwnerToken)', id, $now, $expires FROM users WHERE email='owner@test.dev'; " +
     "INSERT INTO sessions (token_hash,user_id,created_at,expires_at) VALUES " +

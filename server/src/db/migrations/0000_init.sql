@@ -47,6 +47,7 @@ CREATE TABLE `oauth_challenges` (
 	`state` text PRIMARY KEY NOT NULL,
 	`code_challenge` text NOT NULL,
 	`code_verifier` text,
+	`redirect_uri` text NOT NULL,
 	`created_at` integer NOT NULL,
 	`expires_at` integer NOT NULL
 );
@@ -101,8 +102,9 @@ CREATE INDEX `sessions_user_id_idx` ON `sessions` (`user_id`);--> statement-brea
 CREATE INDEX `sessions_expires_at_idx` ON `sessions` (`expires_at`);--> statement-breakpoint
 CREATE TABLE `users` (
 	`id` text PRIMARY KEY NOT NULL,
-	`email` text NOT NULL,
-	`google_sub` text,
+	`email` text,
+	`github_login` text,
+	`github_id` text,
 	`name` text,
 	`role` text NOT NULL,
 	`created_at` integer NOT NULL,
@@ -110,4 +112,5 @@ CREATE TABLE `users` (
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `users_email_unique` ON `users` (`email`);--> statement-breakpoint
-CREATE UNIQUE INDEX `users_google_sub_unique` ON `users` (`google_sub`);
+CREATE UNIQUE INDEX `users_github_login_unique` ON `users` (`github_login`);--> statement-breakpoint
+CREATE UNIQUE INDEX `users_github_id_unique` ON `users` (`github_id`);

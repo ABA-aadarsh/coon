@@ -37,7 +37,7 @@ func TestErrorStatusCodes(t *testing.T) {
 		{"UNAUTHORIZED", http.StatusUnauthorized},
 		{"FORBIDDEN", http.StatusForbidden},
 		{"SLOT_NOT_FOUND", http.StatusForbidden},
-		{"SUB_MISMATCH", http.StatusForbidden},
+		{"ACCOUNT_MISMATCH", http.StatusForbidden},
 		{"VALIDATION", http.StatusUnprocessableEntity},
 		{"NOT_FOUND", http.StatusNotFound},
 		{"CONFLICT", http.StatusConflict},
@@ -255,7 +255,7 @@ func TestGetConfig(t *testing.T) {
 			t.Errorf("path = %q, want /api/v1/config", r.URL.Path)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"serverName":"acme","apiVersion":"v1","googleClientId":"client.apps.googleusercontent.com"}`)
+		_, _ = io.WriteString(w, `{"serverName":"acme","apiVersion":"v1","githubClientId":"client-id"}`)
 	}))
 	defer srv.Close()
 
@@ -263,7 +263,7 @@ func TestGetConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetConfig: %v", err)
 	}
-	if cfg.ServerName != "acme" || cfg.APIVersion != "v1" || cfg.GoogleClientID != "client.apps.googleusercontent.com" {
+	if cfg.ServerName != "acme" || cfg.APIVersion != "v1" || cfg.GitHubClientID != "client-id" {
 		t.Errorf("unexpected config: %+v", cfg)
 	}
 }
@@ -273,7 +273,7 @@ func TestGetConfigVersionMismatch(t *testing.T) {
 		t.Run("version="+version, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
-				_, _ = fmt.Fprintf(w, `{"serverName":"acme","apiVersion":%q,"googleClientId":"cid"}`, version)
+				_, _ = fmt.Fprintf(w, `{"serverName":"acme","apiVersion":%q,"githubClientId":"cid"}`, version)
 			}))
 			defer srv.Close()
 
@@ -417,7 +417,7 @@ func TestOAuthEndpointsEncodeSpecFields(t *testing.T) {
 	defer srv.Close()
 
 	c := testClient(t, srv.URL)
-	if err := c.OAuthStart(context.Background(), "the-state", "the-challenge"); err != nil {
+	if err := c.OAuthStart(context.Background(), "the-state", "the-challenge", "http://127.0.0.1:51789/callback"); err != nil {
 		t.Fatalf("OAuthStart: %v", err)
 	}
 	start := <-got
@@ -427,7 +427,10 @@ func TestOAuthEndpointsEncodeSpecFields(t *testing.T) {
 	if start.body["state"] != "the-state" || start.body["codeChallenge"] != "the-challenge" {
 		t.Errorf("start body = %v", start.body)
 	}
-	if len(start.body) != 2 {
+	if start.body["redirectUri"] != "http://127.0.0.1:51789/callback" {
+		t.Errorf("start redirect = %v", start.body["redirectUri"])
+	}
+	if len(start.body) != 3 {
 		t.Errorf("start body has unexpected fields: %v", start.body)
 	}
 

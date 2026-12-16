@@ -20,6 +20,7 @@ function makeUser(role: TUser["role"], id: string = crypto.randomUUID()): TUser 
   return {
     id,
     email: `${id}@scope.test`,
+    githubLogin: null,
     name: null,
     role,
     createdAt: 0,

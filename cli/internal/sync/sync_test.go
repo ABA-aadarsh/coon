@@ -60,6 +60,41 @@ func TestSyncGeneratesFile(t *testing.T) {
 	}
 }
 
+func TestSyncAdoptsUnmanagedFileAsLocalSection(t *testing.T) {
+	srv := newTestServer(t, map[string]http.HandlerFunc{
+		"GET " + projectsPath: defaultProjects(),
+		"GET " + testEnvPath:  envGetHandler(7, map[string]string{"A": "1"}),
+	})
+	dir := t.TempDir()
+	path := filepath.Join(dir, project.FileTypeDevVars)
+	writeFile(t, path, "DATABASE_URL=postgres://localhost/dev\nDEBUG=true\n")
+	appFile := writeApp(t, dir, "api", testAppID)
+
+	var out, errOut bytes.Buffer
+	results, code, err := Sync(SyncOptions{
+		Project:  testConfig(),
+		AppFiles: []string{appFile},
+		Client:   api.NewClient(srv.URL),
+		Out:      &out,
+		Err:      &errOut,
+	})
+	if err != nil || code != CodeOK {
+		t.Fatalf("Sync: err=%v code=%d (stderr: %s)", err, code, errOut.String())
+	}
+	if results[0].Unchanged {
+		t.Errorf("results = %+v, want a rewrite", results[0])
+	}
+
+	want := dotenv.Render(testAppID, "dev", 7, map[string]string{"A": "1"},
+		[]string{"DATABASE_URL=postgres://localhost/dev", "DEBUG=true"})
+	if got := readFile(t, path); got != want {
+		t.Errorf("file = %q, want %q", got, want)
+	}
+	if !strings.Contains(errOut.String(), "kept 2 existing line(s)") {
+		t.Errorf("stderr = %q, want the adoption warning", errOut.String())
+	}
+}
+
 func TestSyncPreservesLocalSectionAndShadows(t *testing.T) {
 	srv := newTestServer(t, map[string]http.HandlerFunc{
 		"GET " + projectsPath: defaultProjects(),

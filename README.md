@@ -2,7 +2,7 @@
 
 CLI-first environment (secrets / env vars) manager for personal and small-team
 projects. Env values live on a **self-hosted server you trust**; one lightweight Go
-binary pulls them into `.env` / `.dev.vars` files. Google OAuth only, and only
+binary pulls them into `.env` / `.dev.vars` files. GitHub OAuth only, and only
 accounts an admin has pre-allotted a slot to — no self-signup. Written values are
 encrypted at rest, every access is audited, and writes are revision-checked so two
 people never silently overwrite each other.
@@ -20,20 +20,21 @@ people never silently overwrite each other.
 
 ```bash
 coon server add work https://coon.example.com
-coon login --server work            # browser opens 127.0.0.1:51789
+coon login --server work            # browser opens 127.0.0.1:<free port>
 
-# your admin runs `coon admin project create acme` + `coon admin app create acme api`
-# and sends you the project id and the app id
-coon init --server work --project acme --project-id <project-id> \
-  --envs dev=.dev.vars,prod=.env   # writes .coon (commit it)
-# add {"name": "api", "id": "<app-id>"} to .coon's "apps" array
-coon app init api --env dev         # writes .coon.api (commit it)
+# admins: creates the project + environments on the server.
+# users: adopts a project an admin already scoped to you.
+coon init --server work --project acme --envs dev=.dev.vars,prod=.env
+coon app add api                    # creates/declares the app + writes .coon.api
 coon sync                           # writes .dev.vars (gitignored)
 ```
 
-Edit `.dev.vars`, then `coon push` (revision-checked). A diverged push writes
-`.coon.api.conflict-resolve`; settle it with `coon resolve api --take local`.
-Keys below a `# coon:local` marker stay local: never pushed, they survive `sync`.
+Commit `.coon` and `.coon.api`. Edit `.dev.vars`, then `coon push`
+(revision-checked). A diverged push writes `.coon.api.conflict-resolve`;
+settle it with `coon resolve api --take local`. Keys below a
+`# coon:local` marker stay local: never pushed, they survive `sync`. A
+hand-written `.env`/`.dev.vars` is not destroyed on the first sync — its lines
+are kept under that local marker.
 
 Admin commands live under `coon admin` (slots, admins, projects, apps,
 environments, scopes, audit); `--json` on every list command. `coon <cmd> --help`
@@ -51,11 +52,11 @@ plans/    engineering specs; plans/README.md is the index
 
 ## Documentation
 
-- [`server/README.md`](server/README.md) — deploy the server: Google OAuth setup,
+- [`server/README.md`](server/README.md) — deploy the server: GitHub OAuth setup,
   secrets, migrations, first boot, rollback, known limitations.
 - [`DEVELOPMENT.md`](DEVELOPMENT.md) — local dev for both parts, scripts, gates.
 - [`docs/QA.md`](docs/QA.md) — first-run manual QA against a local server or a real
-  deploy (the only place the real Google round-trip is exercised).
+  deploy (the only place the real GitHub round-trip is exercised).
 - [`GOAL.md`](GOAL.md) / [`SPEC.md`](SPEC.md) — why it exists and what v1 covers.
 
 ## Release

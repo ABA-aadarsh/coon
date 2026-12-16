@@ -21,7 +21,7 @@ import { create as createSession } from "../src/lib/sessions";
 import type { HonoAppEnv } from "../src/middleware/auth";
 import { oauthRouter } from "../src/routes/oauth";
 import type { TRole, TUser } from "../src/types";
-import { installGoogleMock, type TGoogleMock, uninstallGoogleMock } from "./google-mock";
+import { installGitHubMock, type TGitHubMock, uninstallGitHubMock } from "./github-mock";
 
 /**
  * Owner web UI integration (plans/12-server-testing.md "UI", plans/11-admin-ui.md):
@@ -46,8 +46,8 @@ const ENV: TWorkerEnv = {
   COON_SERVER_NAME: "coon",
   COON_OWNER_EMAIL: OWNER_EMAIL,
   COON_MASTER_KEY: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
-  COON_GOOGLE_CLIENT_ID: CLIENT_ID,
-  COON_GOOGLE_CLIENT_SECRET: "test-secret",
+  COON_GITHUB_CLIENT_ID: CLIENT_ID,
+  COON_GITHUB_CLIENT_SECRET: "test-secret",
   DB: env.DB,
 };
 
@@ -57,7 +57,7 @@ app.route("/", oauthRouter);
 
 const db = getClient(env.DB);
 
-let mock: TGoogleMock;
+let mock: TGitHubMock;
 
 beforeAll(async () => {
   await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
@@ -70,7 +70,7 @@ beforeAll(async () => {
     createdAt: Date.now(),
   });
   await initCrypto(ENV.COON_MASTER_KEY ?? "");
-  mock = await installGoogleMock({ clientId: CLIENT_ID });
+  mock = await installGitHubMock();
 });
 
 afterEach(() => {
@@ -78,7 +78,7 @@ afterEach(() => {
 });
 
 afterAll(() => {
-  uninstallGoogleMock();
+  uninstallGitHubMock();
 });
 
 // ---------------------------------------------------------------------------
@@ -163,7 +163,7 @@ async function insertUser(
   role: TRole,
   options: {
     readonly email: string;
-    readonly googleSub?: string | null;
+    readonly githubId?: string | null;
     readonly name?: string;
   },
 ): Promise<TUser> {
@@ -172,6 +172,7 @@ async function insertUser(
   const user: TUser = {
     id,
     email: options.email,
+    githubLogin: null,
     name: options.name ?? null,
     role,
     createdAt: at,
@@ -179,7 +180,7 @@ async function insertUser(
   };
   await db.insert(users).values({
     ...user,
-    googleSub: options.googleSub === undefined ? `sub-${id}` : options.googleSub,
+    githubId: options.githubId === undefined ? `sub-${id}` : options.githubId,
   });
   return user;
 }
@@ -203,7 +204,7 @@ let seed: TSeed;
 beforeAll(async () => {
   const owner = await insertUser("owner", {
     email: OWNER_EMAIL,
-    googleSub: "google-sub-owner",
+    githubId: "9001",
     name: "Owner",
   });
   const admin = await insertUser("admin", { email: "admin@test.dev", name: "Admin" });
@@ -304,18 +305,20 @@ describe("page gate", () => {
 // ---------------------------------------------------------------------------
 
 describe("login", () => {
-  it("redirects to Google with the client id and a state stored server-side", async () => {
+  it("redirects to GitHub with the client id, PKCE challenge and a state stored server-side", async () => {
     const response = await get("/admin/login");
     expect(response.status).toBe(302);
 
     const location = response.headers.get("location");
     expect(location).not.toBeNull();
     const url = new URL(location ?? "");
-    expect(url.origin).toBe("https://accounts.google.com");
-    expect(url.pathname).toBe("/o/oauth2/v2/auth");
+    expect(url.origin).toBe("https://github.com");
+    expect(url.pathname).toBe("/login/oauth/authorize");
     expect(url.searchParams.get("client_id")).toBe(CLIENT_ID);
     expect(url.searchParams.get("redirect_uri")).toBe(`${BASE}/api/v1/oauth/web/callback`);
-    expect(url.searchParams.get("response_type")).toBe("code");
+    expect(url.searchParams.get("scope")).toBe("read:user user:email");
+    expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(url.searchParams.get("code_challenge")).toBeTruthy();
 
     const state = url.searchParams.get("state");
     expect(state).not.toBeNull();
@@ -327,7 +330,8 @@ describe("login", () => {
       .limit(1);
     expect(row).toBeDefined();
     expect(row?.codeVerifier).not.toBeNull();
-    expect(row?.codeChallenge).toBeTruthy();
+    expect(row?.codeChallenge).toBe(url.searchParams.get("code_challenge"));
+    expect(row?.redirectUri).toBe(`${BASE}/api/v1/oauth/web/callback`);
   });
 
   it("renders the mapped message for a failed login", async () => {
@@ -340,8 +344,9 @@ describe("login", () => {
   });
 
   it("completes a web login and sets the session cookie", async () => {
-    mock.setIdTokenClaims({
-      sub: "google-sub-owner",
+    mock.setIdentity({
+      id: 9001,
+      login: "web-owner",
       email: OWNER_EMAIL,
       name: "Owner",
     });
@@ -368,9 +373,10 @@ describe("login", () => {
   });
 
   it("sends a non-owner web login back to the login page with an error", async () => {
-    mock.setIdTokenClaims({
-      sub: "google-sub-admin",
-      email: seed.admin.email,
+    mock.setIdentity({
+      id: 5002,
+      login: "web-admin",
+      email: seed.admin.email ?? "",
       name: "Admin",
     });
 
@@ -436,7 +442,7 @@ describe("csrf", () => {
   it("rejects form posts without a valid csrf token", async () => {
     const missing = await postForm(
       "/admin/slots/create",
-      { email: "csrf-missing@test.dev" },
+      { identity: "csrf-missing@test.dev" },
       { token: seed.ownerToken },
     );
     expect(missing.status).toBe(403);
@@ -444,7 +450,7 @@ describe("csrf", () => {
 
     const wrong = await postForm(
       "/admin/slots/create",
-      { email: "csrf-wrong@test.dev", csrf: "0".repeat(64) },
+      { identity: "csrf-wrong@test.dev", csrf: "0".repeat(64) },
       { token: seed.ownerToken },
     );
     expect(wrong.status).toBe(403);
@@ -469,7 +475,7 @@ describe("form actions", () => {
 
     const response = await postForm(
       "/admin/slots/create",
-      { email: "new-slot@test.dev", name: "New Slot", csrf },
+      { identity: "new-slot@test.dev", name: "New Slot", csrf },
       { token: seed.ownerToken },
     );
 
@@ -482,7 +488,7 @@ describe("form actions", () => {
       .where(eq(users.email, "new-slot@test.dev"))
       .limit(1);
     expect(row?.role).toBe("user");
-    expect(row?.googleSub).toBeNull();
+    expect(row?.githubId).toBeNull();
     expect(row?.name).toBe("New Slot");
 
     expect(await latestAuditAction("slot.created")).toBe(before + 1);
@@ -491,11 +497,29 @@ describe("form actions", () => {
     expect(await page.text()).toContain("Slot created.");
   });
 
+  it("creates a slot from a GitHub username through the form", async () => {
+    const csrf = await scrapeCsrf("/admin/slots", seed.ownerToken);
+    const login = `octo-${uuid().slice(0, 6)}`;
+
+    const response = await postForm(
+      "/admin/slots/create",
+      { identity: login, csrf },
+      { token: seed.ownerToken },
+    );
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/admin/slots?ok=slot_created");
+
+    const [row] = await db.select().from(users).where(eq(users.githubLogin, login)).limit(1);
+    expect(row?.email).toBeNull();
+    expect(row?.githubId).toBeNull();
+    expect(row?.role).toBe("user");
+  });
+
   it("reports a duplicate slot as a CONFLICT flash", async () => {
     const csrf = await scrapeCsrf("/admin/slots", seed.ownerToken);
     const response = await postForm(
       "/admin/slots/create",
-      { email: OWNER_EMAIL, csrf },
+      { identity: OWNER_EMAIL, csrf },
       { token: seed.ownerToken },
     );
 
@@ -600,7 +624,7 @@ describe("form actions (rest)", () => {
     const csrf = await scrapeCsrf("/admin/slots", seed.ownerToken);
     const created = await postForm(
       "/admin/slots/create",
-      { email, csrf },
+      { identity: email, csrf },
       { token: seed.ownerToken },
     );
     expect(created.headers.get("location")).toBe("/admin/slots?ok=slot_created");
@@ -611,7 +635,7 @@ describe("form actions (rest)", () => {
     }
     await db
       .update(users)
-      .set({ googleSub: `sub-${uuid()}` })
+      .set({ githubId: `sub-${uuid()}` })
       .where(eq(users.id, slot.id));
 
     const confirming = await get(`/admin/slots?confirm=${encodeURIComponent(`slot:${slot.id}`)}`, {
@@ -629,7 +653,7 @@ describe("form actions (rest)", () => {
     expect(reset.status).toBe(302);
     expect(reset.headers.get("location")).toBe("/admin/slots?ok=slot_reset");
     const [resetRow] = await db.select().from(users).where(eq(users.id, slot.id));
-    expect(resetRow?.googleSub).toBeNull();
+    expect(resetRow?.githubId).toBeNull();
 
     const deleted = await postForm(
       `/admin/slots/${slot.id}/delete`,
@@ -774,7 +798,7 @@ describe("form actions (rest)", () => {
 
     const scopePage = await get("/admin/scopes", { token: seed.ownerToken });
     const scopeBody = await scopePage.text();
-    expect(scopeBody).toContain(candidate.email);
+    expect(scopeBody).toContain(candidate.email ?? "");
     expect(scopeBody).toContain("api");
 
     const scopeRow = await env.DB.prepare(

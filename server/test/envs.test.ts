@@ -87,12 +87,13 @@ async function insertUser(role: TRole): Promise<TTestUser> {
   const user: TUser = {
     id,
     email: `${id}@envs.test`,
+    githubLogin: null,
     name: null,
     role,
     createdAt: at,
     updatedAt: at,
   };
-  await db.insert(users).values({ ...user, googleSub: null });
+  await db.insert(users).values({ ...user, githubId: null });
   const session = await create(db, id);
   return { user, token: session.token };
 }

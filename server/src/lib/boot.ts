@@ -53,7 +53,8 @@ export async function bootstrap(db: D1Database, source: TEnvSource): Promise<TBo
     : client.insert(users).values({
         id: crypto.randomUUID(),
         email: env.COON_OWNER_EMAIL,
-        googleSub: null,
+        githubLogin: null,
+        githubId: null,
         name: null,
         role: "owner",
         createdAt: now,

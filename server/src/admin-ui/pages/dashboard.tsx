@@ -1,5 +1,5 @@
 import type { TUser } from "../../types";
-import { Layout, type TFlash } from "../layout";
+import { displayUser, Layout, type TFlash } from "../layout";
 
 /**
  * Dashboard (plans/11-admin-ui.md): server identity, owner email and four cheap
@@ -58,7 +58,7 @@ export function DashboardPage(props: TDashboardProps) {
         </tbody>
       </table>
       <p class="muted">
-        logged in as {props.user.email}. env values are CLI-only: <code>coon sync</code> /{" "}
+        logged in as {displayUser(props.user)}. env values are CLI-only: <code>coon sync</code> /{" "}
         <code>coon push</code>.
       </p>
     </Layout>

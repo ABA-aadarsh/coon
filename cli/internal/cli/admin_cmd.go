@@ -41,8 +41,9 @@ func (a *adminAPI) out() io.Writer { return a.cmd.OutOrStdout() }
 
 func (a *adminAPI) ctx() context.Context { return a.cmd.Context() }
 
-// resolveUser turns an email or user id into a slot row. The list call is the
-// only lookup the API offers, so names are resolved client-side.
+// resolveUser turns an email, a GitHub login or a user id into a slot row. The
+// list call is the only lookup the API offers, so names are resolved
+// client-side.
 func (a *adminAPI) resolveUser(arg string) (api.Slot, error) {
 	slots, err := a.client.AdminSlotsList(a.ctx())
 	if err != nil {
@@ -53,7 +54,7 @@ func (a *adminAPI) resolveUser(arg string) (api.Slot, error) {
 		if byID && slot.ID == arg {
 			return slot, nil
 		}
-		if !byID && strings.EqualFold(slot.Email, arg) {
+		if !byID && (strings.EqualFold(slot.Email, arg) || strings.EqualFold(slot.GitHubLogin, arg)) {
 			return slot, nil
 		}
 	}
@@ -150,23 +151,23 @@ func newAdminSlotCmd() *cobra.Command {
 func newAdminSlotAddCmd() *cobra.Command {
 	var name string
 	cmd := &cobra.Command{
-		Use:   "add <email>",
-		Short: "Create a slot for an email",
+		Use:   "add <email|github-login>",
+		Short: "Create a slot for an email or a GitHub username",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := newAdminAPI(cmd)
 			if err != nil {
 				return failure(err)
 			}
-			user, err := a.client.AdminSlotCreate(a.ctx(), args[0], name)
+			slot, err := a.client.AdminSlotCreate(a.ctx(), args[0], name)
 			if err != nil {
 				return failure(err)
 			}
-			email := user.Email
-			if email == "" {
-				email = args[0]
+			identity := slot.Display()
+			if identity == "" {
+				identity = args[0]
 			}
-			fmt.Fprintf(a.out(), "created slot %s\n", email)
+			fmt.Fprintf(a.out(), "created slot %s\n", identity)
 			return nil
 		},
 	}
@@ -192,13 +193,13 @@ func newAdminSlotListCmd() *cobra.Command {
 			if asJSON {
 				return writeJSON(a.out(), slots)
 			}
-			rows := [][]string{{"email", "claimed", "role", "created"}}
+			rows := [][]string{{"user", "claimed", "role", "created"}}
 			for _, slot := range slots.Slots {
 				claimed := "no"
 				if slot.Claimed {
 					claimed = "yes"
 				}
-				rows = append(rows, []string{slot.Email, claimed, slot.Role, formatDate(slot.CreatedAt)})
+				rows = append(rows, []string{slot.Display(), claimed, slot.Role, formatDate(slot.CreatedAt)})
 			}
 			return writeRows(a.out(), rows)
 		},
@@ -209,7 +210,7 @@ func newAdminSlotListCmd() *cobra.Command {
 
 func newAdminSlotRemoveCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "remove <email|id>",
+		Use:   "remove <email|login|id>",
 		Short: "Delete a slot with its sessions and scopes",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -224,7 +225,7 @@ func newAdminSlotRemoveCmd() *cobra.Command {
 			if err := a.client.AdminSlotDelete(a.ctx(), user.ID); err != nil {
 				return failure(err)
 			}
-			fmt.Fprintf(a.out(), "deleted slot %s\n", user.Email)
+			fmt.Fprintf(a.out(), "deleted slot %s\n", user.Display())
 			return nil
 		},
 	}
@@ -232,8 +233,8 @@ func newAdminSlotRemoveCmd() *cobra.Command {
 
 func newAdminSlotResetCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "reset <email|id>",
-		Short: "Unbind the Google account from a slot so the next login rebinds it",
+		Use:   "reset <email|login|id>",
+		Short: "Unbind the GitHub account from a slot so the next login rebinds it",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := newAdminAPI(cmd)
@@ -247,7 +248,7 @@ func newAdminSlotResetCmd() *cobra.Command {
 			if err := a.client.AdminSlotReset(a.ctx(), user.ID); err != nil {
 				return failure(err)
 			}
-			fmt.Fprintf(a.out(), "reset slot %s\n", user.Email)
+			fmt.Fprintf(a.out(), "reset slot %s\n", user.Display())
 			return nil
 		},
 	}
@@ -286,9 +287,9 @@ func newAdminAdminsListCmd() *cobra.Command {
 			if asJSON {
 				return writeJSON(a.out(), admins)
 			}
-			rows := [][]string{{"email", "role"}}
+			rows := [][]string{{"user", "role"}}
 			for _, admin := range admins.Admins {
-				rows = append(rows, []string{admin.Email, admin.Role})
+				rows = append(rows, []string{admin.Display(), admin.Role})
 			}
 			return writeRows(a.out(), rows)
 		},
@@ -314,7 +315,7 @@ func newAdminAdminsAddCmd() *cobra.Command {
 			if err := a.client.AdminAdminCreate(a.ctx(), user.ID); err != nil {
 				return failure(err)
 			}
-			fmt.Fprintf(a.out(), "promoted %s to admin\n", user.Email)
+			fmt.Fprintf(a.out(), "promoted %s to admin\n", user.Display())
 			return nil
 		},
 	}
@@ -337,7 +338,7 @@ func newAdminAdminsRemoveCmd() *cobra.Command {
 			if err := a.client.AdminAdminRemove(a.ctx(), user.ID); err != nil {
 				return failure(err)
 			}
-			fmt.Fprintf(a.out(), "demoted %s to user\n", user.Email)
+			fmt.Fprintf(a.out(), "demoted %s to user\n", user.Display())
 			return nil
 		},
 	}
@@ -594,7 +595,7 @@ func newAdminScopeSetCmd() *cobra.Command {
 		apps     string
 	)
 	cmd := &cobra.Command{
-		Use:   "set <user-email|id> <project>",
+		Use:   "set <user-email|login|id> <project>",
 		Short: "Set a user's read/write scope on a project",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -643,7 +644,7 @@ func newAdminScopeSetCmd() *cobra.Command {
 			}
 			// Print what was sent: an upsert response may omit the row.
 			fmt.Fprintf(a.out(), "set scope %s on %s (%s: %s)\n",
-				user.Email, p.Name, accessFlags(canRead, canWrite), appList(appNames))
+				user.Display(), p.Name, accessFlags(canRead, canWrite), appList(appNames))
 			return nil
 		},
 	}
@@ -685,7 +686,7 @@ func newAdminScopeListCmd() *cobra.Command {
 			rows := [][]string{{"user", "project", "access", "apps"}}
 			for _, s := range scopes.Scopes {
 				rows = append(rows, []string{
-					s.UserEmail, s.ProjectName, accessFlags(s.CanRead, s.CanWrite), appList(s.AppIDs),
+					s.UserDisplay(), s.ProjectName, accessFlags(s.CanRead, s.CanWrite), appList(s.AppIDs),
 				})
 			}
 			return writeRows(a.out(), rows)
@@ -719,12 +720,12 @@ func newAdminScopeRemoveCmd() *cobra.Command {
 				return failure(err)
 			}
 			if len(scopes.Scopes) == 0 {
-				return failure(fmt.Errorf("NOT_FOUND no scope for %s on %s", user.Email, p.Name))
+				return failure(fmt.Errorf("NOT_FOUND no scope for %s on %s", user.Display(), p.Name))
 			}
 			if err := a.client.AdminScopeDelete(a.ctx(), scopes.Scopes[0].ID); err != nil {
 				return failure(err)
 			}
-			fmt.Fprintf(a.out(), "removed scope %s on %s\n", user.Email, p.Name)
+			fmt.Fprintf(a.out(), "removed scope %s on %s\n", user.Display(), p.Name)
 			return nil
 		},
 	}

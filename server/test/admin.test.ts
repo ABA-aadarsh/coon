@@ -20,6 +20,7 @@ import {
   createSlot,
   deleteSlot,
   resetSlot,
+  ZSlot,
   ZSlotListResponse,
 } from "../src/routes/admin/slots";
 import {
@@ -161,6 +162,7 @@ async function insertUser(
   const user: TUser = {
     id,
     email: options.email ?? `${id}@admin.test`,
+    githubLogin: null,
     name: options.name ?? null,
     role,
     createdAt: at,
@@ -168,8 +170,16 @@ async function insertUser(
   };
   await db
     .insert(users)
-    .values({ ...user, googleSub: options.claimed === false ? null : `sub-${id}` });
+    .values({ ...user, githubId: options.claimed === false ? null : `sub-${id}` });
   return user;
+}
+
+/** Email of a fixture that is known to have one. */
+function emailOf(user: TUser): string {
+  if (user.email === null) {
+    throw new Error("expected a fixture with an email");
+  }
+  return user.email;
 }
 
 async function tokenFor(user: TUser): Promise<string> {
@@ -406,17 +416,35 @@ describe("core handlers", () => {
     if (!created.ok) {
       throw new Error("expected createSlot to succeed");
     }
-    expect(created.user.email).toBe(email);
-    expect(created.user.name).toBeNull();
+    expect(created.slot.email).toBe(email);
+    expect(created.slot.name).toBeNull();
 
-    const reset = await resetSlot(db, created.user.id, seed.admin);
+    const reset = await resetSlot(db, created.slot.id, seed.admin);
     expect(reset.ok).toBe(true);
 
-    const deleted = await deleteSlot(db, created.user.id, seed.admin);
+    const deleted = await deleteSlot(db, created.slot.id, seed.admin);
     expect(deleted).toEqual({ ok: true });
 
-    const again = await deleteSlot(db, created.user.id, seed.admin);
+    const again = await deleteSlot(db, created.slot.id, seed.admin);
     expect(again.ok).toBe(false);
+  });
+
+  it("creates a slot from a GitHub login", async () => {
+    const created = await createSlot(db, { githubLogin: "octo-cat" }, seed.admin);
+    if (!created.ok) {
+      throw new Error("expected createSlot to succeed");
+    }
+    expect(created.slot).toMatchObject({
+      email: null,
+      githubLogin: "octo-cat",
+      claimed: false,
+    });
+
+    const auditRow = await latestAudit("slot.created");
+    expect(metaOf(auditRow)).toEqual({ login: "octo-cat" });
+
+    const deleted = await deleteSlot(db, created.slot.id, seed.admin);
+    expect(deleted).toEqual({ ok: true });
   });
 
   it("admin handlers work without an audit context", async () => {
@@ -446,7 +474,8 @@ describe("admin slots", () => {
     const byId = new Map(body.slots.map((slot) => [slot.id, slot]));
     expect(byId.get(seed.owner.id)).toEqual({
       id: seed.owner.id,
-      email: seed.owner.email,
+      email: emailOf(seed.owner),
+      githubLogin: null,
       name: "Owner",
       role: "owner",
       claimed: true,
@@ -464,15 +493,17 @@ describe("admin slots", () => {
     });
     expect(response.status).toBe(201);
 
-    const created = ZUser.parse(await response.json());
+    const created = ZSlot.parse(await response.json());
     expect(created.email).toBe("new.person@admin.test");
+    expect(created.githubLogin).toBeNull();
     expect(created.name).toBe("New Person");
     expect(created.role).toBe("user");
+    expect(created.claimed).toBe(false);
 
-    const row = await env.DB.prepare("SELECT role, google_sub FROM users WHERE id = ?")
+    const row = await env.DB.prepare("SELECT role, github_id FROM users WHERE id = ?")
       .bind(created.id)
-      .first<{ role: string; google_sub: string | null }>();
-    expect(row).toEqual({ role: "user", google_sub: null });
+      .first<{ role: string; github_id: string | null }>();
+    expect(row).toEqual({ role: "user", github_id: null });
 
     expect(await auditCount("slot.created")).toBe(before + 1);
     const auditRow = await latestAudit("slot.created");
@@ -487,10 +518,21 @@ describe("admin slots", () => {
     const before = await auditCount("slot.created");
     const response = await request("POST", "/api/v1/admin/slots", {
       token: seed.adminToken,
-      body: { email: seed.user.email.toUpperCase() },
+      body: { email: emailOf(seed.user).toUpperCase() },
     });
     await expectErrorEnvelope(response, 409, "CONFLICT", { reason: "email_exists" });
     expect(await auditCount("slot.created")).toBe(before);
+  });
+
+  it("normalizes a GitHub login on create", async () => {
+    const response = await request("POST", "/api/v1/admin/slots", {
+      token: seed.adminToken,
+      body: { githubLogin: "Octo-Cat" },
+    });
+    expect(response.status).toBe(201);
+
+    const created = ZSlot.parse(await response.json());
+    expect(created).toMatchObject({ email: null, githubLogin: "octo-cat", claimed: false });
   });
 
   it("rejects an invalid slot body", async () => {
@@ -590,10 +632,10 @@ describe("admin slots", () => {
     const reset = ZUser.parse(await response.json());
     expect(reset.role).toBe("user");
     expect(
-      await env.DB.prepare("SELECT google_sub FROM users WHERE id = ?")
+      await env.DB.prepare("SELECT github_id FROM users WHERE id = ?")
         .bind(victim.id)
-        .first<{ google_sub: string | null }>(),
-    ).toEqual({ google_sub: null });
+        .first<{ github_id: string | null }>(),
+    ).toEqual({ github_id: null });
     expect(await countFor("sessions", victim.id)).toBe(0);
 
     expect(await auditCount("slot.reset")).toBe(before + 1);
@@ -1430,7 +1472,7 @@ describe("admin audit", () => {
     const body = ZAuditListResponse.parse(await response.json());
     expect(body.events.map((event) => event.at)).toEqual([t0 + 2000, t0 + 1000, t0]);
     expect(body.events[0]?.actorEmail).toBeNull();
-    expect(body.events[1]?.actorEmail).toBe(seed.user.email);
+    expect(body.events[1]?.actorEmail).toBe(emailOf(seed.user));
     expect(body.events[1]?.meta).toEqual({ revision: 2 });
     expect(body.events[1]?.projectId).toBe(projectId);
     expect(body.nextOffset).toBeNull();

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"os"
 
 	"github.com/coon/cli/internal/api"
 	"github.com/coon/cli/internal/dotenv"
@@ -67,9 +69,28 @@ func OneOffPull(opts PullOptions) (Result, error) {
 		return Result{}, err
 	}
 
-	content := dotenv.Render(appRef.ID, envRef.Name, env.Revision, env.Values, nil)
+	// An existing file at the target path is never thrown away: a hand-written
+	// file becomes local-only content, a coon-managed one keeps its local section.
+	var local []string
+	adopted := 0
+	if existing, readErr := os.ReadFile(opts.Out); readErr == nil {
+		if dotenv.IsManaged(string(existing)) {
+			_, local, _ = dotenv.SplitLocal(string(existing))
+		} else {
+			local = dotenv.AdoptUnmanaged(string(existing))
+			adopted = countNonBlank(local)
+		}
+	} else if !errors.Is(readErr, fs.ErrNotExist) {
+		return Result{}, readErr
+	}
+
+	content := dotenv.Render(appRef.ID, envRef.Name, env.Revision, env.Values, local)
 	if err := writeFileAtomic(opts.Out, []byte(content), generatedFileMode); err != nil {
 		return Result{}, err
+	}
+	if adopted > 0 {
+		r.warn("%s: kept %d existing line(s) under %q; nothing was uploaded — move keys above the marker and run `coon push` to share them",
+			opts.App, adopted, dotenv.LocalMarkerLine)
 	}
 	r.print("%s → %s (rev %d)", opts.App, opts.Out, env.Revision)
 	return Result{App: opts.App, File: opts.Out, Filename: opts.Out, Revision: env.Revision}, nil

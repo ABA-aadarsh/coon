@@ -7,21 +7,22 @@ import (
 )
 
 func TestAuthURL(t *testing.T) {
-	raw := AuthURL("client.apps.googleusercontent.com", DefaultPort, "the-state")
+	raw := AuthURL("client-id", 51789, "the-state", "the-challenge")
 	u, err := url.Parse(raw)
 	if err != nil {
 		t.Fatalf("parse %q: %v", raw, err)
 	}
-	if u.Scheme != "https" || u.Host != "accounts.google.com" || u.Path != "/o/oauth2/v2/auth" {
+	if u.Scheme != "https" || u.Host != "github.com" || u.Path != "/login/oauth/authorize" {
 		t.Errorf("authorize endpoint = %s://%s%s", u.Scheme, u.Host, u.Path)
 	}
 
 	want := map[string]string{
-		"client_id":     "client.apps.googleusercontent.com",
-		"redirect_uri":  "http://127.0.0.1:51789/callback",
-		"response_type": "code",
-		"scope":         "openid email profile",
-		"state":         "the-state",
+		"client_id":             "client-id",
+		"redirect_uri":          "http://127.0.0.1:51789/callback",
+		"scope":                 "read:user user:email",
+		"state":                 "the-state",
+		"code_challenge":        "the-challenge",
+		"code_challenge_method": "S256",
 	}
 	q := u.Query()
 	for key, value := range want {

@@ -1,7 +1,7 @@
 import type { TScopeWithNames } from "../../routes/admin/scopes";
 import type { TApp, TProject, TUser } from "../../types";
 import { csrfField } from "../csrf";
-import { confirmKey, Layout, type TFlash } from "../layout";
+import { confirmKey, displayUser, Layout, type TFlash } from "../layout";
 
 /**
  * Scopes page (plans/11-admin-ui.md): set (upsert) a user's access to a project
@@ -41,7 +41,7 @@ export function ScopesPage(props: TScopesProps) {
               <select name="userId" required>
                 {props.candidates.map((candidate) => (
                   <option value={candidate.id} key={candidate.id}>
-                    {candidate.email}
+                    {displayUser(candidate)}
                   </option>
                 ))}
               </select>
@@ -109,7 +109,7 @@ export function ScopesPage(props: TScopesProps) {
           ) : (
             props.scopes.map((scope) => (
               <tr key={scope.id}>
-                <td>{scope.userEmail}</td>
+                <td>{displayUser({ email: scope.userEmail, githubLogin: scope.userLogin })}</td>
                 <td>{scope.projectName}</td>
                 <td>{scope.canRead ? "yes" : "no"}</td>
                 <td>{scope.canWrite ? "yes" : "no"}</td>

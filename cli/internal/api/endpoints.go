@@ -11,15 +11,29 @@ type Config struct {
 	ServerName string `json:"serverName"`
 	// APIVersion is the server's API version; it must equal APIVersion.
 	APIVersion string `json:"apiVersion"`
-	// GoogleClientID is the public OAuth client id used to build the login URL.
-	GoogleClientID string `json:"googleClientId"`
+	// GitHubClientID is the public OAuth client id used to build the login URL.
+	GitHubClientID string `json:"githubClientId"`
 }
 
-// User is the identity summary the server returns for a session.
+// User is the identity summary the server returns for a session. Email is empty
+// for a slot claimed from a GitHub login before GitHub reported an address (the
+// server fills it on the first login, so this is only defensive).
 type User struct {
-	ID    string `json:"id"`
-	Email string `json:"email"`
-	Role  string `json:"role"`
+	ID          string `json:"id"`
+	Email       string `json:"email"`
+	GitHubLogin string `json:"githubLogin"`
+	Role        string `json:"role"`
+}
+
+// Display names the user by email, falling back to the GitHub login.
+func (u User) Display() string {
+	if u.Email != "" {
+		return u.Email
+	}
+	if u.GitHubLogin != "" {
+		return u.GitHubLogin
+	}
+	return u.ID
 }
 
 // ScopeSummary is one project grant in GET /api/v1/me.
@@ -64,12 +78,13 @@ func (c *Client) GetConfig(ctx context.Context) (Config, error) {
 type oauthStartRequest struct {
 	State         string `json:"state"`
 	CodeChallenge string `json:"codeChallenge"`
+	RedirectURI   string `json:"redirectUri"`
 }
 
-// OAuthStart registers the state and PKCE challenge with the server before the
-// browser is opened.
-func (c *Client) OAuthStart(ctx context.Context, state, codeChallenge string) error {
-	body := oauthStartRequest{State: state, CodeChallenge: codeChallenge}
+// OAuthStart registers the state, PKCE challenge and loopback redirect with the
+// server before the browser is opened.
+func (c *Client) OAuthStart(ctx context.Context, state, codeChallenge, redirectURI string) error {
+	body := oauthStartRequest{State: state, CodeChallenge: codeChallenge, RedirectURI: redirectURI}
 	return c.Do(ctx, http.MethodPost, "/api/v1/oauth/start", body, nil)
 }
 

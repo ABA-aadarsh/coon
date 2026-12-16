@@ -305,7 +305,7 @@ func TestExitCodeFor(t *testing.T) {
 			{"UNAUTHORIZED", ExitAuth},
 			{"FORBIDDEN", ExitForbidden},
 			{"SLOT_NOT_FOUND", ExitForbidden},
-			{"SUB_MISMATCH", ExitForbidden},
+			{"ACCOUNT_MISMATCH", ExitForbidden},
 			{"CONFLICT", ExitConflict},
 			{"NOT_FOUND", ExitFailure},
 			{"VALIDATION", ExitFailure},

@@ -257,6 +257,32 @@ func TestOneOffPull(t *testing.T) {
 	}
 }
 
+func TestOneOffPullAdoptsExistingFile(t *testing.T) {
+	srv := newTestServer(t, map[string]http.HandlerFunc{
+		"GET " + projectsPath: defaultProjects(),
+		"GET " + testEnvPath: envGetHandler(5, map[string]string{
+			"A": "1",
+		}),
+	})
+	dir := t.TempDir()
+	outPath := filepath.Join(dir, ".env.prod")
+	writeFile(t, outPath, "KEEP_ME=local-only\n")
+
+	var out bytes.Buffer
+	_, err := OneOffPull(PullOptions{
+		Project: testConfig(), App: "api", Env: "dev", Out: outPath,
+		Client: api.NewClient(srv.URL), Writer: &out,
+	})
+	if err != nil {
+		t.Fatalf("OneOffPull: %v", err)
+	}
+	want := dotenv.Render(testAppID, "dev", 5, map[string]string{"A": "1"},
+		[]string{"KEEP_ME=local-only"})
+	if got := readFile(t, outPath); got != want {
+		t.Errorf("pulled file = %q, want %q", got, want)
+	}
+}
+
 func TestOneOffPullUndeclaredApp(t *testing.T) {
 	_, err := OneOffPull(PullOptions{
 		Project: testConfig(), App: "ghost", Env: "dev", Out: "x.env",

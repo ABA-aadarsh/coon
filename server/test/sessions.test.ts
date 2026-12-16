@@ -24,7 +24,7 @@ async function insertUser(role: "owner" | "admin" | "user" = "user"): Promise<st
   await db.insert(users).values({
     id,
     email: `${id}@sessions.test`,
-    googleSub: null,
+    githubId: null,
     name: "Session Tester",
     role,
     createdAt: now,
@@ -104,6 +104,7 @@ describe("validate", () => {
     expect(user).toEqual({
       id: userId,
       email: `${userId}@sessions.test`,
+      githubLogin: null,
       name: "Session Tester",
       role: "user",
       createdAt: expect.any(Number),

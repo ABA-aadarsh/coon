@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "a9aec969-0732-41eb-a5c4-e5a4bd9b39a0",
+  "id": "ce3a6c71-eb02-4eb9-9252-b88044ddc72e",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "apps": {
@@ -304,6 +304,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false,
+          "autoincrement": false
+        },
+        "redirect_uri": {
+          "name": "redirect_uri",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
           "autoincrement": false
         },
         "created_at": {
@@ -617,11 +624,18 @@
           "name": "email",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
           "autoincrement": false
         },
-        "google_sub": {
-          "name": "google_sub",
+        "github_login": {
+          "name": "github_login",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "github_id": {
+          "name": "github_id",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -664,10 +678,17 @@
           ],
           "isUnique": true
         },
-        "users_google_sub_unique": {
-          "name": "users_google_sub_unique",
+        "users_github_login_unique": {
+          "name": "users_github_login_unique",
           "columns": [
-            "google_sub"
+            "github_login"
+          ],
+          "isUnique": true
+        },
+        "users_github_id_unique": {
+          "name": "users_github_id_unique",
+          "columns": [
+            "github_id"
           ],
           "isUnique": true
         }

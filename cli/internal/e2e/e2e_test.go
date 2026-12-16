@@ -606,7 +606,7 @@ func TestServerCompat(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"serverName":"compat","apiVersion":"v2","googleClientId":"id"}`)
+		_, _ = io.WriteString(w, `{"serverName":"compat","apiVersion":"v2","githubClientId":"id"}`)
 	}))
 	defer srv.Close()
 

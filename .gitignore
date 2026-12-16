@@ -20,3 +20,5 @@ cli/dist/
 server/.wrangler/
 server/dist-ci/
 server/coverage/
+# machine-local wrangler config with real account resource ids (see server/README.md)
+server/wrangler.local.toml

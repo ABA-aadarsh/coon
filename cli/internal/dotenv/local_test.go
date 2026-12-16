@@ -72,6 +72,33 @@ func TestRenderWithLocalSection(t *testing.T) {
 	}
 }
 
+func TestIsManagedAndAdoptUnmanaged(t *testing.T) {
+	managed := Render("app-1", "dev", 3, map[string]string{"A": "1"}, nil)
+	if !IsManaged(managed) {
+		t.Error("IsManaged = false for a generated file")
+	}
+	if IsManaged("A=1\n") {
+		t.Error("IsManaged = true for a hand-written file")
+	}
+
+	adopted := AdoptUnmanaged("\r\n# keep this comment\r\nA=1\r\n\r\nB=\"two words\"\r\n")
+	want := []string{"# keep this comment", "A=1", "", `B="two words"`}
+	if len(adopted) != len(want) {
+		t.Fatalf("adopted = %q, want %q", adopted, want)
+	}
+	for i := range want {
+		if adopted[i] != want[i] {
+			t.Errorf("adopted[%d] = %q, want %q", i, adopted[i], want[i])
+		}
+	}
+
+	// A copied local marker must not produce a second marker in the new file.
+	dropped := AdoptUnmanaged("A=1\n" + LocalMarkerLine + "\nB=2\n")
+	if len(dropped) != 2 || dropped[0] != "A=1" || dropped[1] != "B=2" {
+		t.Errorf("adopted with marker = %q", dropped)
+	}
+}
+
 func TestShadowCommentRoundTrip(t *testing.T) {
 	tests := []struct {
 		key   string

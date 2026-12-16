@@ -61,7 +61,7 @@ func newLoginServer(t *testing.T, apiVersion string, callback http.HandlerFunc) 
 	callbacks := make(chan map[string]any, 1)
 	srv := newTestServer(t, map[string]http.HandlerFunc{
 		"GET /api/v1/config": jsonHandler(fmt.Sprintf(
-			`{"serverName":"test","apiVersion":%q,"googleClientId":"cid"}`, apiVersion)),
+			`{"serverName":"test","apiVersion":%q,"githubClientId":"cid"}`, apiVersion)),
 		"POST /api/v1/oauth/start": func(w http.ResponseWriter, r *http.Request) {
 			var body map[string]any
 			decodeBody(t, r, &body)
@@ -136,8 +136,8 @@ func TestLoginSlotErrors(t *testing.T) {
 		wantMsg  string
 		httpStat int
 	}{
-		{name: "slot not found", code: "SLOT_NOT_FOUND", httpStat: http.StatusForbidden, wantMsg: "no slot for this google account on this server"},
-		{name: "sub mismatch", code: "SUB_MISMATCH", httpStat: http.StatusForbidden, wantMsg: "account mismatch — ask the admin to reset your slot"},
+		{name: "slot not found", code: "SLOT_NOT_FOUND", httpStat: http.StatusForbidden, wantMsg: "no slot for this github account on this server"},
+		{name: "sub mismatch", code: "ACCOUNT_MISMATCH", httpStat: http.StatusForbidden, wantMsg: "account mismatch — ask the admin to reset your slot"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -230,10 +230,10 @@ func TestBrowserOpenerPrintsURLOnFailure(t *testing.T) {
 	root.SetOut(&out)
 
 	open := browserOpener(root)
-	if err := open("https://accounts.google.com/o/oauth2/v2/auth?x=1"); err != nil {
+	if err := open("https://github.com/login/oauth/authorize?x=1"); err != nil {
 		t.Fatalf("browserOpener = %v, want nil so the listener keeps waiting", err)
 	}
-	for _, want := range []string{"open it manually", "https://accounts.google.com/o/oauth2/v2/auth?x=1"} {
+	for _, want := range []string{"open it manually", "https://github.com/login/oauth/authorize?x=1"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output %q missing %q", out.String(), want)
 		}

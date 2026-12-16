@@ -1,5 +1,5 @@
 // Package oauth implements the CLI side of the coon login flow: PKCE helpers,
-// the loopback listener that captures Google's redirect, and per-OS browser
+// the loopback listener that captures GitHub's redirect, and per-OS browser
 // launching (plans/09-cli-auth.md). It never reads the server registry — the
 // command layer passes every value in through LoginConfig.
 package oauth
@@ -17,11 +17,10 @@ import (
 )
 
 const (
-	// DefaultPort is the fixed loopback port Google's registered redirect URI
-	// uses. Google accepts exact URIs only, so there is no dynamic fallback: a
-	// busy port is an error the user resolves by freeing it or by registering
-	// another port and passing --port (plans/09-cli-auth.md).
-	DefaultPort = 51789
+	// DefaultPort 0 asks the OS for a free loopback port. GitHub ignores the
+	// port of a registered loopback redirect URI, so one registration
+	// (http://127.0.0.1/callback) covers every login (plans/09-cli-auth.md).
+	DefaultPort = 0
 
 	// DefaultTimeout bounds how long the login waits for the browser callback.
 	DefaultTimeout = 5 * time.Minute
@@ -46,10 +45,9 @@ var (
 type LoginConfig struct {
 	// BaseURL is the server origin, e.g. "https://coon.example.com". Required.
 	BaseURL string
-	// GoogleClientID is the public client id from GET /api/v1/config. Required.
-	GoogleClientID string
-	// Port is the loopback port. 0 binds an ephemeral port, which tests use;
-	// production callers pass DefaultPort or the --port flag.
+	// GitHubClientID is the public client id from GET /api/v1/config. Required.
+	GitHubClientID string
+	// Port is the loopback port. 0 binds an ephemeral port (the default).
 	Port int
 	// Timeout bounds the wait for the browser callback. 0 means DefaultTimeout.
 	Timeout time.Duration
@@ -69,13 +67,13 @@ type LoginConfig struct {
 // AuthURL and RedirectURI are always populated so the caller can print the URL
 // when the browser could not be opened.
 type LoginResult struct {
-	// Code is the authorization code from Google. Empty on failure.
+	// Code is the authorization code from GitHub. Empty on failure.
 	Code string
 	// State is the CSRF state this login started with.
 	State string
 	// Verifier is the PKCE code verifier; never written to disk or logged.
 	Verifier string
-	// AuthURL is the Google authorize URL the browser was pointed at.
+	// AuthURL is the GitHub authorize URL the browser was pointed at.
 	AuthURL string
 	// RedirectURI is the registered loopback redirect URI.
 	RedirectURI string
@@ -97,9 +95,9 @@ type callbackOutcome struct {
 // token exchange:
 //
 //  1. generate state and PKCE verifier/challenge;
-//  2. POST /api/v1/oauth/start;
-//  3. bind 127.0.0.1 only (never 0.0.0.0);
-//  4. open the browser at the Google authorize URL;
+//  2. bind 127.0.0.1 only (never 0.0.0.0);
+//  3. register state, challenge and the loopback redirect with POST /oauth/start;
+//  4. open the browser at the GitHub authorize URL;
 //  5. serve exactly one request, which must be /callback;
 //  6. return the code, state and verifier for OAuthCallback.
 //
@@ -110,8 +108,8 @@ func LoopbackLogin(cfg LoginConfig) (LoginResult, error) {
 	if cfg.BaseURL == "" {
 		return LoginResult{}, errors.New("login: server base URL is required")
 	}
-	if cfg.GoogleClientID == "" {
-		return LoginResult{}, errors.New("login: google client id is required")
+	if cfg.GitHubClientID == "" {
+		return LoginResult{}, errors.New("login: github client id is required")
 	}
 	timeout := cfg.Timeout
 	if timeout <= 0 {
@@ -130,24 +128,29 @@ func LoopbackLogin(cfg LoginConfig) (LoginResult, error) {
 	if err != nil {
 		return LoginResult{}, err
 	}
+	challenge := Challenge(verifier)
 
-	client := api.NewClient(cfg.BaseURL)
-	client.Logf = cfg.Logf
-	if err := client.OAuthStart(context.Background(), state, Challenge(verifier)); err != nil {
-		return LoginResult{State: state, Verifier: verifier}, fmt.Errorf("register oauth start: %w", err)
-	}
-
+	// Bind first: the redirect must carry the port the listener actually got.
 	ln, err := listenLoopback(cfg.Port)
 	if err != nil {
 		return LoginResult{State: state, Verifier: verifier}, fmt.Errorf("listen on loopback: %w", err)
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
+	redirectURI := RedirectURI(port)
+
 	result := LoginResult{
 		State:       state,
 		Verifier:    verifier,
-		AuthURL:     AuthURL(cfg.GoogleClientID, port, state),
-		RedirectURI: RedirectURI(port),
+		AuthURL:     AuthURL(cfg.GitHubClientID, port, state, challenge),
+		RedirectURI: redirectURI,
 		Listener:    ln,
+	}
+
+	client := api.NewClient(cfg.BaseURL)
+	client.Logf = cfg.Logf
+	if err := client.OAuthStart(context.Background(), state, challenge, redirectURI); err != nil {
+		_ = ln.Close()
+		return result, fmt.Errorf("register oauth start: %w", err)
 	}
 
 	outcome := make(chan callbackOutcome, 1)

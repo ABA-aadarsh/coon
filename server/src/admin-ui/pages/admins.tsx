@@ -1,6 +1,6 @@
 import type { TUser } from "../../types";
 import { csrfField } from "../csrf";
-import { confirmKey, formatTime, Layout, type TFlash } from "../layout";
+import { confirmKey, displayUser, formatTime, Layout, type TFlash } from "../layout";
 
 /**
  * Admins page (plans/11-admin-ui.md): the owner row (immutable), the admin list
@@ -35,7 +35,7 @@ export function AdminsPage(props: TAdminsProps) {
         <tbody>
           {props.admins.map((admin) => (
             <tr key={admin.id}>
-              <td>{admin.email}</td>
+              <td>{displayUser(admin)}</td>
               <td>{admin.role === "owner" ? <span class="badge">owner</span> : "admin"}</td>
               <td>{admin.name ?? <span class="muted">—</span>}</td>
               <td>{formatTime(admin.createdAt)}</td>
@@ -83,7 +83,7 @@ export function AdminsPage(props: TAdminsProps) {
             <select name="userId" required>
               {props.claimable.map((candidate) => (
                 <option value={candidate.id} key={candidate.id}>
-                  {candidate.email}
+                  {displayUser(candidate)}
                 </option>
               ))}
             </select>

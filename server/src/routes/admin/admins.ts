@@ -46,6 +46,7 @@ export async function listAdmins(db: TDb): Promise<readonly TUser[]> {
     .select({
       id: users.id,
       email: users.email,
+      githubLogin: users.githubLogin,
       name: users.name,
       role: users.role,
       createdAt: users.createdAt,
@@ -70,7 +71,7 @@ export async function createAdmin(
 ): Promise<TAdminCreateResult> {
   const [target] = await db.select().from(users).where(eq(users.id, input.userId)).limit(1);
 
-  if (target === undefined || target.role !== "user" || target.googleSub === null) {
+  if (target === undefined || target.role !== "user" || target.githubId === null) {
     return {
       ok: false,
       error: errorResponse("VALIDATION", "target user is not claimable", {
@@ -82,19 +83,14 @@ export async function createAdmin(
   const at = Date.now();
   await db.update(users).set({ role: "admin", updatedAt: at }).where(eq(users.id, target.id));
 
-  await recordAdminEvent(
-    db,
-    actor.id,
-    "admin.created",
-    { targetUserId: target.id, targetEmail: target.email },
-    context,
-  );
+  await recordAdminEvent(db, actor.id, "admin.created", targetMeta(target), context);
 
   return {
     ok: true,
     user: {
       id: target.id,
       email: target.email,
+      githubLogin: target.githubLogin,
       name: target.name,
       role: "admin",
       createdAt: target.createdAt,
@@ -131,15 +127,25 @@ export async function demoteAdmin(
   await db.update(users).set({ role: "user", updatedAt: Date.now() }).where(eq(users.id, userId));
   await revokeUser(db, userId);
 
-  await recordAdminEvent(
-    db,
-    actor.id,
-    "admin.demoted",
-    { targetUserId: target.id, targetEmail: target.email },
-    context,
-  );
+  await recordAdminEvent(db, actor.id, "admin.demoted", targetMeta(target), context);
 
   return { ok: true };
+}
+
+/** Audit meta for one promotion/demotion target: only the identity fields present. */
+function targetMeta(target: {
+  readonly id: string;
+  readonly email: string | null;
+  readonly githubLogin: string | null;
+}): Record<string, string> {
+  const meta: Record<string, string> = { targetUserId: target.id };
+  if (target.email !== null) {
+    meta.targetEmail = target.email;
+  }
+  if (target.githubLogin !== null) {
+    meta.targetLogin = target.githubLogin;
+  }
+  return meta;
 }
 
 /** zod issues -> the shared v1 `VALIDATION` envelope (plans/01-standards.md). */

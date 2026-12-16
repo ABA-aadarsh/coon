@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,8 +13,10 @@ import (
 
 const (
 	// testProjectID and testAppID are fixed UUIDs for manifest fixtures.
-	testProjectID = "11111111-1111-4111-8111-111111111111"
-	testAppID     = "22222222-2222-4222-8222-222222222222"
+	testProjectID  = "11111111-1111-4111-8111-111111111111"
+	testAppID      = "22222222-2222-4222-8222-222222222222"
+	testOtherAppID = "33333333-3333-4333-8333-333333333333"
+	testEnvID      = "44444444-4444-4444-8444-444444444444"
 )
 
 // writeProjectManifest writes a valid .coon into dir with one app ("api") and
@@ -50,7 +53,7 @@ func TestInitNonInteractive(t *testing.T) {
 	registerServer(t, "home", "https://coon.example.com")
 	dir := t.TempDir()
 
-	stdout, stderr, code := run(t, "init", "--project", "acme", "--dir", dir)
+	stdout, stderr, code := run(t, "init", "--project", "acme", "--dir", dir, "--project-id", testProjectID)
 	if code != ExitOK {
 		t.Fatalf("init exit = %d, want 0 (stderr: %s)", code, stderr)
 	}
@@ -75,8 +78,8 @@ func TestInitNonInteractive(t *testing.T) {
 
 	for _, want := range []string{
 		"initialized .coon for project acme",
-		"coon admin project create acme",
-		"--project-id",
+		"coon app add <app>",
+		"coon sync",
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("stdout %q missing %q", stdout, want)
@@ -122,7 +125,7 @@ func TestInitNoGitignore(t *testing.T) {
 	registerServer(t, "home", "https://coon.example.com")
 	dir := t.TempDir()
 
-	if _, stderr, code := run(t, "init", "--project", "acme", "--dir", dir, "--no-gitignore"); code != ExitOK {
+	if _, stderr, code := run(t, "init", "--project", "acme", "--dir", dir, "--project-id", testProjectID, "--no-gitignore"); code != ExitOK {
 		t.Fatalf("init exit = %d (stderr: %s)", code, stderr)
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".gitignore")); !os.IsNotExist(err) {
@@ -152,7 +155,7 @@ func TestInitInteractive(t *testing.T) {
 	registerServer(t, "home", "https://coon.example.com")
 	dir := t.TempDir()
 
-	stdout, stderr, code := run(t, "init", "--dir", dir)
+	stdout, stderr, code := run(t, "init", "--dir", dir, "--project-id", testProjectID)
 	if code != ExitOK {
 		t.Fatalf("init exit = %d (stderr: %s)", code, stderr)
 	}
@@ -180,7 +183,7 @@ func TestInitRefusesInsideProject(t *testing.T) {
 	t.Chdir(root)
 	sub := filepath.Join(root, "sub")
 
-	_, stderr, code := run(t, "init", "--project", "acme", "--dir", sub)
+	_, stderr, code := run(t, "init", "--project", "acme", "--dir", sub, "--project-id", testProjectID)
 	if code != ExitFailure {
 		t.Errorf("exit = %d, want %d", code, ExitFailure)
 	}
@@ -191,7 +194,7 @@ func TestInitRefusesInsideProject(t *testing.T) {
 		t.Errorf("refused init still wrote .coon (err = %v)", err)
 	}
 
-	if _, stderr, code := run(t, "init", "--project", "acme", "--dir", sub, "--force"); code != ExitOK {
+	if _, stderr, code := run(t, "init", "--project", "acme", "--dir", sub, "--project-id", testProjectID, "--force"); code != ExitOK {
 		t.Fatalf("init --force exit = %d (stderr: %s)", code, stderr)
 	}
 	if _, err := os.Stat(filepath.Join(sub, project.FileName)); err != nil {
@@ -237,6 +240,152 @@ func TestInitFlagErrors(t *testing.T) {
 				t.Errorf("stderr = %q, want it to contain %q", stderr, tt.wantErr)
 			}
 		})
+	}
+}
+
+func TestInitCreatesProjectAndEnvironmentsAsAdmin(t *testing.T) {
+	isolateConfig(t)
+	noProject(t)
+	noTerminal(t)
+	dir := t.TempDir()
+
+	srv := newTestServer(t, map[string]http.HandlerFunc{
+		"GET /api/v1/config": jsonHandler(
+			`{"serverName":"home","apiVersion":"v1","githubClientId":"cid"}`),
+		"GET /api/v1/me": jsonHandler(
+			`{"user":{"id":"u-1","email":"owner@test.dev","githubLogin":null,"role":"owner",` +
+				`"createdAt":0,"updatedAt":0},"scopes":[]}`),
+		"GET /api/v1/projects": jsonHandler(`{"projects":[]}`),
+		"POST /api/v1/admin/projects": jsonHandler(
+			`{"id":"` + testProjectID + `","name":"acme","createdAt":0,"updatedAt":0}`),
+		"POST /api/v1/admin/projects/" + testProjectID + "/environments": jsonHandler(
+			`{"id":"` + testEnvID + `","projectId":"` + testProjectID + `","name":"dev",` +
+				`"fileType":".dev.vars","createdAt":0,"updatedAt":0}`),
+	})
+	registerServer(t, "home", srv.URL)
+	saveTestSession(t, "home", liveSession("tok", "owner@test.dev", "owner"))
+
+	stdout, stderr, code := run(t, "init", "--project", "acme", "--dir", dir,
+		"--envs", "dev=.dev.vars,prod=.env")
+	if code != ExitOK {
+		t.Fatalf("init exit = %d (stderr: %s)", code, stderr)
+	}
+	for _, want := range []string{
+		"created project acme (" + testProjectID + ")",
+		"created environment dev (.dev.vars)",
+		"created environment prod (.env)",
+		"initialized .coon for project acme",
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("stdout = %q, want it to contain %q", stdout, want)
+		}
+	}
+
+	cfg, err := project.Load(filepath.Join(dir, project.FileName))
+	if err != nil {
+		t.Fatalf("load .coon: %v", err)
+	}
+	if cfg.Project.ID != testProjectID || len(cfg.Environments) != 2 {
+		t.Errorf("manifest = %+v", cfg)
+	}
+}
+
+func TestInitAdoptsVisibleProjectAndEnvironments(t *testing.T) {
+	isolateConfig(t)
+	noProject(t)
+	noTerminal(t)
+	dir := t.TempDir()
+
+	srv := newTestServer(t, map[string]http.HandlerFunc{
+		"GET /api/v1/config": jsonHandler(
+			`{"serverName":"home","apiVersion":"v1","githubClientId":"cid"}`),
+		"GET /api/v1/me": jsonHandler(
+			`{"user":{"id":"u-1","email":"owner@test.dev","githubLogin":null,"role":"owner",` +
+				`"createdAt":0,"updatedAt":0},"scopes":[]}`),
+		"GET /api/v1/projects": jsonHandler(
+			`{"projects":[{"id":"` + testProjectID + `","name":"acme","apps":[],"environments":[` +
+				`{"id":"` + testEnvID + `","name":"dev","fileType":".dev.vars"}]}]}`),
+	})
+	registerServer(t, "home", srv.URL)
+	saveTestSession(t, "home", liveSession("tok", "owner@test.dev", "owner"))
+
+	stdout, stderr, code := run(t, "init", "--project", "acme", "--dir", dir,
+		"--envs", "dev=.dev.vars")
+	if code != ExitOK {
+		t.Fatalf("init exit = %d (stderr: %s)", code, stderr)
+	}
+	if !strings.Contains(stdout, "using project acme ("+testProjectID+")") {
+		t.Errorf("stdout = %q, want the adoption line", stdout)
+	}
+	if strings.Contains(stdout, "created project") {
+		t.Errorf("stdout = %q, want no project creation", stdout)
+	}
+
+	cfg, err := project.Load(filepath.Join(dir, project.FileName))
+	if err != nil {
+		t.Fatalf("load .coon: %v", err)
+	}
+	if cfg.Project.ID != testProjectID {
+		t.Errorf("project id = %q, want %q", cfg.Project.ID, testProjectID)
+	}
+}
+
+func TestInitUserCannotCreateProject(t *testing.T) {
+	isolateConfig(t)
+	noProject(t)
+	noTerminal(t)
+	dir := t.TempDir()
+
+	srv := newTestServer(t, map[string]http.HandlerFunc{
+		"GET /api/v1/config": jsonHandler(
+			`{"serverName":"home","apiVersion":"v1","githubClientId":"cid"}`),
+		"GET /api/v1/me": jsonHandler(
+			`{"user":{"id":"u-1","email":"user@test.dev","githubLogin":null,"role":"user",` +
+				`"createdAt":0,"updatedAt":0},"scopes":[]}`),
+		"GET /api/v1/projects": jsonHandler(`{"projects":[]}`),
+	})
+	registerServer(t, "home", srv.URL)
+	saveTestSession(t, "home", liveSession("tok", "user@test.dev", "user"))
+
+	_, stderr, code := run(t, "init", "--project", "acme", "--dir", dir,
+		"--envs", "dev=.dev.vars")
+	if code != ExitFailure {
+		t.Errorf("exit = %d, want %d", code, ExitFailure)
+	}
+	if !strings.Contains(stderr, "ask an admin to create it") {
+		t.Errorf("stderr = %q", stderr)
+	}
+	if _, err := os.Stat(filepath.Join(dir, project.FileName)); !os.IsNotExist(err) {
+		t.Errorf("failed init wrote .coon (err = %v)", err)
+	}
+}
+
+func TestInitRejectsServerFileTypeMismatch(t *testing.T) {
+	isolateConfig(t)
+	noProject(t)
+	noTerminal(t)
+	dir := t.TempDir()
+
+	srv := newTestServer(t, map[string]http.HandlerFunc{
+		"GET /api/v1/config": jsonHandler(
+			`{"serverName":"home","apiVersion":"v1","githubClientId":"cid"}`),
+		"GET /api/v1/me": jsonHandler(
+			`{"user":{"id":"u-1","email":"owner@test.dev","githubLogin":null,"role":"owner",` +
+				`"createdAt":0,"updatedAt":0},"scopes":[]}`),
+		"GET /api/v1/projects": jsonHandler(
+			`{"projects":[{"id":"` + testProjectID + `","name":"acme","apps":[],"environments":[` +
+				`{"id":"` + testEnvID + `","name":"dev","fileType":".env"}]}]}`),
+	})
+	registerServer(t, "home", srv.URL)
+	saveTestSession(t, "home", liveSession("tok", "owner@test.dev", "owner"))
+
+	_, stderr, code := run(t, "init", "--project", "acme", "--dir", dir,
+		"--envs", "dev=.dev.vars")
+	if code != ExitFailure {
+		t.Errorf("exit = %d, want %d", code, ExitFailure)
+	}
+	if !strings.Contains(stderr, `exists on the server as ".env"`) {
+		t.Errorf("stderr = %q", stderr)
 	}
 }
 
@@ -296,6 +445,222 @@ func TestAppInitOutsideProject(t *testing.T) {
 	if !strings.Contains(stderr, "not in a coon project") {
 		t.Errorf("stderr = %q, want the not-in-project message", stderr)
 	}
+}
+
+func TestAppAddWithID(t *testing.T) {
+	isolateConfig(t)
+	dir := t.TempDir()
+	writeManifestWithoutApps(t, dir, "home")
+	t.Chdir(dir)
+
+	stdout, stderr, code := run(t, "app", "add", "api", "--id", testAppID)
+	if code != ExitOK {
+		t.Fatalf("app add exit = %d (stderr: %s)", code, stderr)
+	}
+	for _, want := range []string{
+		"added app api (" + testAppID + ") to .coon",
+		"initialized .coon.api (dev, .dev.vars)",
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("stdout = %q, want it to contain %q", stdout, want)
+		}
+	}
+
+	cfg, err := project.Load(filepath.Join(dir, project.FileName))
+	if err != nil {
+		t.Fatalf("load .coon: %v", err)
+	}
+	if len(cfg.Apps) != 1 || cfg.Apps[0] != (project.App{Name: "api", ID: testAppID}) {
+		t.Errorf("apps = %+v", cfg.Apps)
+	}
+	if _, err := project.LoadApp(filepath.Join(dir, ".coon.api")); err != nil {
+		t.Errorf("app add did not scaffold .coon.api: %v", err)
+	}
+
+	// Declaring it again is a no-op, not an error: scripts can re-run safely.
+	stdout, stderr, code = run(t, "app", "add", "api", "--id", testAppID)
+	if code != ExitOK {
+		t.Fatalf("second app add exit = %d (stderr: %s)", code, stderr)
+	}
+	if !strings.Contains(stdout, "already declared") {
+		t.Errorf("stdout = %q, want the already-declared notice", stdout)
+	}
+	if !strings.Contains(stdout, "skipped .coon.api") {
+		t.Errorf("stdout = %q, want the skipped scaffold notice", stdout)
+	}
+}
+
+func TestAppAddResolvesIDFromServer(t *testing.T) {
+	isolateConfig(t)
+	dir := t.TempDir()
+	writeManifestWithoutApps(t, dir, "home")
+	t.Chdir(dir)
+
+	srv := newTestServer(t, map[string]http.HandlerFunc{
+		"GET /api/v1/config": jsonHandler(
+			`{"serverName":"home","apiVersion":"v1","githubClientId":"cid"}`),
+		"GET /api/v1/me": jsonHandler(
+			`{"user":{"id":"u-1","email":"owner@test.dev","githubLogin":null,"role":"owner",` +
+				`"createdAt":0,"updatedAt":0},"scopes":[]}`),
+		"GET /api/v1/projects": jsonHandler(
+			`{"projects":[{"id":"` + testProjectID + `","name":"acme","apps":[` +
+				`{"id":"` + testAppID + `","name":"api"},` +
+				`{"id":"` + testOtherAppID + `","name":"web"}],"environments":[]}]}`),
+	})
+	registerServer(t, "home", srv.URL)
+	saveTestSession(t, "home", liveSession("tok", "owner@test.dev", "owner"))
+
+	stdout, stderr, code := run(t, "app", "add", "api")
+	if code != ExitOK {
+		t.Fatalf("app add exit = %d (stderr: %s)", code, stderr)
+	}
+	for _, want := range []string{
+		"added app api (" + testAppID + ")",
+		"initialized .coon.api (dev, .dev.vars)",
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("stdout = %q, want it to contain %q", stdout, want)
+		}
+	}
+
+	cfg, err := project.Load(filepath.Join(dir, project.FileName))
+	if err != nil {
+		t.Fatalf("load .coon: %v", err)
+	}
+	if len(cfg.Apps) != 1 || cfg.Apps[0].ID != testAppID {
+		t.Errorf("apps = %+v", cfg.Apps)
+	}
+}
+
+func TestAppAddUnknownAppListsAvailable(t *testing.T) {
+	isolateConfig(t)
+	dir := t.TempDir()
+	writeManifestWithoutApps(t, dir, "home")
+	t.Chdir(dir)
+
+	srv := newTestServer(t, map[string]http.HandlerFunc{
+		"GET /api/v1/config": jsonHandler(
+			`{"serverName":"home","apiVersion":"v1","githubClientId":"cid"}`),
+		"GET /api/v1/me": jsonHandler(
+			`{"user":{"id":"u-1","email":"user@test.dev","githubLogin":null,"role":"user",` +
+				`"createdAt":0,"updatedAt":0},"scopes":[]}`),
+		"GET /api/v1/projects": jsonHandler(
+			`{"projects":[{"id":"` + testProjectID + `","name":"acme","apps":[` +
+				`{"id":"` + testOtherAppID + `","name":"web"}],"environments":[]}]}`),
+	})
+	registerServer(t, "home", srv.URL)
+	saveTestSession(t, "home", liveSession("tok", "user@test.dev", "user"))
+
+	_, stderr, code := run(t, "app", "add", "api")
+	if code != ExitFailure {
+		t.Errorf("exit = %d, want %d", code, ExitFailure)
+	}
+	for _, want := range []string{`app "api" not found in project acme`, "available: web"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr = %q, want it to contain %q", stderr, want)
+		}
+	}
+}
+
+func TestAppAddCreatesAppAsAdmin(t *testing.T) {
+	isolateConfig(t)
+	dir := t.TempDir()
+	writeManifestWithoutApps(t, dir, "home")
+	t.Chdir(dir)
+
+	srv := newTestServer(t, map[string]http.HandlerFunc{
+		"GET /api/v1/config": jsonHandler(
+			`{"serverName":"home","apiVersion":"v1","githubClientId":"cid"}`),
+		"GET /api/v1/me": jsonHandler(
+			`{"user":{"id":"u-1","email":"owner@test.dev","githubLogin":null,"role":"owner",` +
+				`"createdAt":0,"updatedAt":0},"scopes":[]}`),
+		"GET /api/v1/projects": jsonHandler(
+			`{"projects":[{"id":"` + testProjectID + `","name":"acme","apps":[],"environments":[]}]}`),
+		"POST /api/v1/admin/projects/" + testProjectID + "/apps": jsonHandler(
+			`{"id":"` + testAppID + `","projectId":"` + testProjectID + `","name":"api",` +
+				`"createdAt":0,"updatedAt":0}`),
+	})
+	registerServer(t, "home", srv.URL)
+	saveTestSession(t, "home", liveSession("tok", "owner@test.dev", "owner"))
+
+	stdout, stderr, code := run(t, "app", "add", "api")
+	if code != ExitOK {
+		t.Fatalf("app add exit = %d (stderr: %s)", code, stderr)
+	}
+	for _, want := range []string{
+		"created app api (" + testAppID + ")",
+		"added app api (" + testAppID + ") to .coon",
+		"initialized .coon.api (dev, .dev.vars)",
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("stdout = %q, want it to contain %q", stdout, want)
+		}
+	}
+}
+
+func TestAppAddNeedsLoginWithoutID(t *testing.T) {
+	isolateConfig(t)
+	dir := t.TempDir()
+	writeManifestWithoutApps(t, dir, "home")
+	t.Chdir(dir)
+	registerServer(t, "home", "https://coon.example.com")
+
+	_, stderr, code := run(t, "app", "add", "api")
+	if code != ExitAuth {
+		t.Errorf("exit = %d, want %d", code, ExitAuth)
+	}
+	if !strings.Contains(stderr, "not logged in") {
+		t.Errorf("stderr = %q", stderr)
+	}
+}
+
+func TestAppAddOutsideProject(t *testing.T) {
+	isolateConfig(t)
+	noProject(t)
+
+	_, stderr, code := run(t, "app", "add", "api", "--id", testAppID)
+	if code != ExitFailure {
+		t.Errorf("exit = %d, want %d", code, ExitFailure)
+	}
+	if !strings.Contains(stderr, "not in a coon project") {
+		t.Errorf("stderr = %q", stderr)
+	}
+}
+
+func TestAppAddRejectsInvalidName(t *testing.T) {
+	isolateConfig(t)
+	dir := t.TempDir()
+	writeManifestWithoutApps(t, dir, "home")
+	t.Chdir(dir)
+
+	_, stderr, code := run(t, "app", "add", "not an app", "--id", testAppID)
+	if code != ExitFailure {
+		t.Errorf("exit = %d, want %d", code, ExitFailure)
+	}
+	if !strings.Contains(stderr, "invalid app name") {
+		t.Errorf("stderr = %q", stderr)
+	}
+}
+
+// writeManifestWithoutApps writes a valid .coon whose apps array is empty, so
+// `coon app add` has something to add.
+func writeManifestWithoutApps(t *testing.T, dir, server string) *project.Config {
+	t.Helper()
+	cfg := &project.Config{
+		Version:      project.SchemaVersion,
+		Server:       server,
+		Project:      project.Project{Name: "acme", ID: testProjectID},
+		Apps:         []project.App{},
+		Environments: []project.Environment{{Name: "dev", FileType: project.FileTypeDevVars}},
+	}
+	data, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		t.Fatalf("encode manifest: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, project.FileName), append(data, '\n'), 0o644); err != nil {
+		t.Fatalf("write manifest: %v", err)
+	}
+	return cfg
 }
 
 func TestAppInitUndeclaredApp(t *testing.T) {

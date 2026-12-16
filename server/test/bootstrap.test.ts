@@ -31,8 +31,8 @@ const BASE_ENV: TEnvSource = {
   COON_SERVER_NAME: "coon-boot-test",
   COON_OWNER_EMAIL: "owner@boot.test",
   COON_MASTER_KEY: MASTER_KEY,
-  COON_GOOGLE_CLIENT_ID: "test-client-id",
-  COON_GOOGLE_CLIENT_SECRET: "test-secret",
+  COON_GITHUB_CLIENT_ID: "test-client-id",
+  COON_GITHUB_CLIENT_SECRET: "test-secret",
 };
 
 const INVALID_ENV: TEnvSource = { ...BASE_ENV, COON_MASTER_KEY: "not-base64" };
@@ -51,11 +51,11 @@ async function serverMeta(): Promise<{ server_name: string; schema_version: numb
   }>();
 }
 
-async function owner(): Promise<{ email: string; role: string; google_sub: string | null } | null> {
-  return env.DB.prepare("SELECT email, role, google_sub FROM users WHERE role = 'owner'").first<{
+async function owner(): Promise<{ email: string; role: string; github_id: string | null } | null> {
+  return env.DB.prepare("SELECT email, role, github_id FROM users WHERE role = 'owner'").first<{
     email: string;
     role: string;
-    google_sub: string | null;
+    github_id: string | null;
   }>();
 }
 
@@ -74,7 +74,7 @@ describe("bootstrap", () => {
     expect(await owner()).toEqual({
       email: "owner@boot.test",
       role: "owner",
-      google_sub: null,
+      github_id: null,
     });
   });
 

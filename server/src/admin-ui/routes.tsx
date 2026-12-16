@@ -210,13 +210,14 @@ async function loadCandidates(db: TDb): Promise<readonly TUser[]> {
     .select({
       id: users.id,
       email: users.email,
+      githubLogin: users.githubLogin,
       name: users.name,
       role: users.role,
       createdAt: users.createdAt,
       updatedAt: users.updatedAt,
     })
     .from(users)
-    .where(and(eq(users.role, "user"), isNotNull(users.googleSub)))
+    .where(and(eq(users.role, "user"), isNotNull(users.githubId)))
     .orderBy(asc(users.email));
 }
 
@@ -361,14 +362,16 @@ export function adminUiRouter(): Hono<HonoAppEnv> {
     }
 
     const env = getEnv(c);
-    const challenge = await startWebChallenge(getClient(c.env.DB));
     const origin = new URL(c.req.url).origin;
-    const authorize = new URL("https://accounts.google.com/o/oauth2/v2/auth");
-    authorize.searchParams.set("client_id", env.COON_GOOGLE_CLIENT_ID);
-    authorize.searchParams.set("redirect_uri", `${origin}/api/v1/oauth/web/callback`);
-    authorize.searchParams.set("response_type", "code");
-    authorize.searchParams.set("scope", "openid email profile");
+    const redirectUri = `${origin}/api/v1/oauth/web/callback`;
+    const challenge = await startWebChallenge(getClient(c.env.DB), redirectUri);
+    const authorize = new URL("https://github.com/login/oauth/authorize");
+    authorize.searchParams.set("client_id", env.COON_GITHUB_CLIENT_ID);
+    authorize.searchParams.set("redirect_uri", redirectUri);
+    authorize.searchParams.set("scope", "read:user user:email");
     authorize.searchParams.set("state", challenge.state);
+    authorize.searchParams.set("code_challenge", challenge.codeChallenge);
+    authorize.searchParams.set("code_challenge_method", "S256");
 
     return c.redirect(authorize.toString(), 302);
   });
@@ -528,9 +531,11 @@ export function adminUiRouter(): Hono<HonoAppEnv> {
     }
 
     const form = await readForm(c);
+    const identity = form.one("identity") ?? "";
     const name = form.one("name");
     const parsed = ZSlotCreate.safeParse({
-      email: form.one("email"),
+      // A value with "@" is an email; anything else is a GitHub username.
+      ...(identity.includes("@") ? { email: identity } : { githubLogin: identity }),
       ...(name === undefined ? {} : { name }),
     });
     if (!parsed.success) {

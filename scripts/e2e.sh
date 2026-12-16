@@ -142,8 +142,8 @@ cat > .dev.vars <<EOF
 COON_SERVER_NAME=coon-e2e
 COON_OWNER_EMAIL=owner@test.dev
 COON_MASTER_KEY=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
-COON_GOOGLE_CLIENT_ID=test-client-id
-COON_GOOGLE_CLIENT_SECRET=test-secret
+COON_GITHUB_CLIENT_ID=test-client-id
+COON_GITHUB_CLIENT_SECRET=test-secret
 COON_E2E_ALLOW_TOKEN=${OWNER_TOKEN}
 EOF
 
@@ -174,10 +174,10 @@ NOW=$(node -e 'console.log(Date.now())')
 EXPIRES=$(node -e 'console.log(Date.now() + 86400000)')
 
 SEED_SQL="
-INSERT INTO users (id,email,google_sub,name,role,created_at,updated_at) VALUES
-  ('${USER_ID}','e2e-user@test.dev',NULL,NULL,'user',${NOW},${NOW}),
-  ('${WRITEONLY_ID}','e2e-writeonly@test.dev',NULL,NULL,'user',${NOW},${NOW}),
-  ('${NOSCOPE_ID}','e2e-noscope@test.dev',NULL,NULL,'user',${NOW},${NOW});
+INSERT INTO users (id,email,github_login,github_id,name,role,created_at,updated_at) VALUES
+  ('${USER_ID}','e2e-user@test.dev',NULL,NULL,NULL,'user',${NOW},${NOW}),
+  ('${WRITEONLY_ID}','e2e-writeonly@test.dev',NULL,NULL,NULL,'user',${NOW},${NOW}),
+  ('${NOSCOPE_ID}','e2e-noscope@test.dev',NULL,NULL,NULL,'user',${NOW},${NOW});
 INSERT INTO sessions (token_hash,user_id,created_at,expires_at)
   SELECT '$(sha256hex "$OWNER_TOKEN")', id, ${NOW}, ${EXPIRES} FROM users WHERE email='owner@test.dev';
 INSERT INTO sessions (token_hash,user_id,created_at,expires_at) VALUES

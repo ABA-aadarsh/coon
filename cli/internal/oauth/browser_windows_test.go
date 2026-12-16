@@ -5,7 +5,7 @@ package oauth
 import "testing"
 
 func TestWindowsCommandLine(t *testing.T) {
-	target := AuthURL("client.apps.googleusercontent.com", DefaultPort, "state")
+	target := AuthURL("client-id", DefaultPort, "state", "challenge")
 	got := windowsCommandLine(target)
 	want := `cmd.exe /c start "" "` + target + `"`
 	if got != want {

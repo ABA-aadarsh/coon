@@ -24,8 +24,8 @@ const ENV: TWorkerEnv = {
   COON_SERVER_NAME: "coon",
   COON_OWNER_EMAIL: "owner@test.dev",
   COON_MASTER_KEY: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
-  COON_GOOGLE_CLIENT_ID: "test-client-id",
-  COON_GOOGLE_CLIENT_SECRET: "test-secret",
+  COON_GITHUB_CLIENT_ID: "test-client-id",
+  COON_GITHUB_CLIENT_SECRET: "test-secret",
   DB: env.DB,
 };
 
@@ -52,12 +52,13 @@ async function seedUser(role: TRole = "user"): Promise<TUser> {
   const user: TUser = {
     id,
     email: `me-${id}@test.dev`,
+    githubLogin: null,
     name: "Me Tester",
     role,
     createdAt: now,
     updatedAt: now,
   };
-  await db.insert(users).values({ ...user, googleSub: null });
+  await db.insert(users).values({ ...user, githubId: null });
   return user;
 }
 

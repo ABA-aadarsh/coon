@@ -11,8 +11,8 @@ const VALID_ENV: TEnvSource = {
   COON_SERVER_NAME: "coon-dev",
   COON_OWNER_EMAIL: "owner@test.dev",
   COON_MASTER_KEY: MASTER_KEY,
-  COON_GOOGLE_CLIENT_ID: "test-client-id",
-  COON_GOOGLE_CLIENT_SECRET: "test-secret",
+  COON_GITHUB_CLIENT_ID: "test-client-id",
+  COON_GITHUB_CLIENT_SECRET: "test-secret",
 };
 
 function envWith(overrides: Partial<TEnvSource>): TEnvSource {
@@ -24,7 +24,7 @@ describe("getEnv", () => {
     const env = getEnv({ env: VALID_ENV });
     expect(env.COON_SERVER_NAME).toBe("coon-dev");
     expect(env.COON_OWNER_EMAIL).toBe("owner@test.dev");
-    expect(env.COON_GOOGLE_CLIENT_ID).toBe("test-client-id");
+    expect(env.COON_GITHUB_CLIENT_ID).toBe("test-client-id");
   });
 
   it("defaults COON_SERVER_NAME to coon", () => {
@@ -73,21 +73,41 @@ describe("getEnv", () => {
     );
   });
 
-  it("rejects empty OAuth credentials", () => {
-    expect(() => getEnv({ env: envWith({ COON_GOOGLE_CLIENT_ID: "" }) })).toThrow(
-      /COON_GOOGLE_CLIENT_ID/,
+  it("trims whitespace around the GitHub credentials", () => {
+    const env = getEnv({
+      env: envWith({
+        COON_GITHUB_CLIENT_ID: "  client-id  ",
+        COON_GITHUB_CLIENT_SECRET: "\tsecret\n",
+      }),
+    });
+    expect(env.COON_GITHUB_CLIENT_ID).toBe("client-id");
+    expect(env.COON_GITHUB_CLIENT_SECRET).toBe("secret");
+  });
+
+  it("rejects OAuth credentials that are only whitespace", () => {
+    expect(() => getEnv({ env: envWith({ COON_GITHUB_CLIENT_ID: "   " }) })).toThrow(
+      /COON_GITHUB_CLIENT_ID/,
     );
-    expect(() => getEnv({ env: envWith({ COON_GOOGLE_CLIENT_SECRET: "" }) })).toThrow(
-      /COON_GOOGLE_CLIENT_SECRET/,
+    expect(() => getEnv({ env: envWith({ COON_GITHUB_CLIENT_SECRET: " \n " }) })).toThrow(
+      /COON_GITHUB_CLIENT_SECRET/,
+    );
+  });
+
+  it("rejects empty OAuth credentials", () => {
+    expect(() => getEnv({ env: envWith({ COON_GITHUB_CLIENT_ID: "" }) })).toThrow(
+      /COON_GITHUB_CLIENT_ID/,
+    );
+    expect(() => getEnv({ env: envWith({ COON_GITHUB_CLIENT_SECRET: "" }) })).toThrow(
+      /COON_GITHUB_CLIENT_SECRET/,
     );
   });
 
   it("rejects missing OAuth credentials", () => {
-    expect(() => getEnv({ env: envWith({ COON_GOOGLE_CLIENT_ID: undefined }) })).toThrow(
-      /COON_GOOGLE_CLIENT_ID/,
+    expect(() => getEnv({ env: envWith({ COON_GITHUB_CLIENT_ID: undefined }) })).toThrow(
+      /COON_GITHUB_CLIENT_ID/,
     );
-    expect(() => getEnv({ env: envWith({ COON_GOOGLE_CLIENT_SECRET: undefined }) })).toThrow(
-      /COON_GOOGLE_CLIENT_SECRET/,
+    expect(() => getEnv({ env: envWith({ COON_GITHUB_CLIENT_SECRET: undefined }) })).toThrow(
+      /COON_GITHUB_CLIENT_SECRET/,
     );
   });
 

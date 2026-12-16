@@ -37,7 +37,7 @@ func envTestProjects() http.HandlerFunc {
 // envTestConfig answers GET /api/v1/config with the api version this CLI
 // speaks; every env command checks it before any data call (plans/07).
 func envTestConfig() http.HandlerFunc {
-	return jsonHandler(`{"serverName":"home","apiVersion":"v1","googleClientId":"test-client-id"}`)
+	return jsonHandler(`{"serverName":"home","apiVersion":"v1","githubClientId":"test-client-id"}`)
 }
 
 // envTestEnv prepares a logged-in session against srvURL.

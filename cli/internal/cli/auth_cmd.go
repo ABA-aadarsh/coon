@@ -103,7 +103,7 @@ func newLoginCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().IntVar(&port, "port", oauth.DefaultPort,
-		"loopback port for the OAuth redirect (must match the URI registered with Google)")
+		"loopback port for the OAuth redirect (0 picks a free port)")
 	return cmd
 }
 
@@ -128,7 +128,7 @@ func runLogin(cmd *cobra.Command, port int) error {
 	// callback — steps 2-6 of plans/09-cli-auth.md live in the oauth package.
 	result, err := oauth.LoopbackLogin(oauth.LoginConfig{
 		BaseURL:        srv.URL,
-		GoogleClientID: cfg.GoogleClientID,
+		GitHubClientID: cfg.GitHubClientID,
 		Port:           port,
 		OpenBrowser:    browserOpener(cmd),
 		Logf:           client.Logf,
@@ -155,7 +155,7 @@ func runLogin(cmd *cobra.Command, port int) error {
 	if err := SaveSession(srv.Name, sess); err != nil {
 		return failure(err)
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "logged in as %s (%s)\n", login.User.Email, login.User.Role)
+	fmt.Fprintf(cmd.OutOrStdout(), "logged in as %s (%s)\n", login.User.Display(), login.User.Role)
 	return nil
 }
 
@@ -183,11 +183,11 @@ func loginCallbackFailure(err error) error {
 	if errors.As(err, &apiErr) {
 		switch apiErr.Code {
 		case "SLOT_NOT_FOUND":
-			// The Google email is known to the server, not to this CLI, so the
+			// The GitHub account is known to the server, not to this CLI, so the
 			// message names the account instead of echoing an address.
 			return WithExitCode(ExitForbidden,
-				errors.New("no slot for this google account on this server — ask the admin to add one"))
-		case "SUB_MISMATCH":
+				errors.New("no slot for this github account on this server — ask the admin to add one"))
+		case "ACCOUNT_MISMATCH":
 			return WithExitCode(ExitForbidden,
 				errors.New("account mismatch — ask the admin to reset your slot"))
 		}
@@ -269,7 +269,7 @@ func runWhoami(cmd *cobra.Command, asJSON bool) error {
 		return writeJSON(cmd.OutOrStdout(), me)
 	}
 	w := cmd.OutOrStdout()
-	fmt.Fprintln(w, labelLine("email", me.User.Email))
+	fmt.Fprintln(w, labelLine("email", me.User.Display()))
 	fmt.Fprintln(w, labelLine("role", me.User.Role))
 	fmt.Fprintln(w, labelLine("scopes", scopesLine(me.User, me.Scopes)))
 	return nil

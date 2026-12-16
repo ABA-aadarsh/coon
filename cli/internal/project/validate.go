@@ -14,6 +14,15 @@ import (
 // (plans/08-cli-config.md).
 var appNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_\-\.]{0,63}$`)
 
+// ValidateAppName reports whether name matches the project/app name grammar
+// ^[A-Za-z0-9][A-Za-z0-9_\-.]{0,63}$, the rule .coon project and app names use.
+func ValidateAppName(name string) error {
+	if appNamePattern.MatchString(name) {
+		return nil
+	}
+	return fmt.Errorf("invalid app name %q: must match %s", name, appNamePattern.String())
+}
+
 // ErrInvalidConfig is matched by every *ValidationError, so callers can treat
 // malformed project files uniformly.
 var ErrInvalidConfig = errors.New("invalid project file")

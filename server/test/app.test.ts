@@ -33,8 +33,8 @@ const ENV: TWorkerEnv = {
   COON_SERVER_NAME: "coon",
   COON_OWNER_EMAIL: "owner@test.dev",
   COON_MASTER_KEY: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
-  COON_GOOGLE_CLIENT_ID: "test-client-id",
-  COON_GOOGLE_CLIENT_SECRET: CLIENT_SECRET,
+  COON_GITHUB_CLIENT_ID: "test-client-id",
+  COON_GITHUB_CLIENT_SECRET: CLIENT_SECRET,
   DB: env.DB,
 };
 
@@ -73,12 +73,13 @@ async function insertUser(role: TRole = "user"): Promise<TUser> {
   const user: TUser = {
     id: crypto.randomUUID(),
     email: `app-${crypto.randomUUID()}@test.dev`,
+    githubLogin: null,
     name: null,
     role,
     createdAt: at,
     updatedAt: at,
   };
-  await db.insert(users).values({ ...user, googleSub: null });
+  await db.insert(users).values({ ...user, githubId: null });
   return user;
 }
 
@@ -134,7 +135,7 @@ describe("app assembly", () => {
     expect(JSON.parse(raw)).toEqual({
       serverName: "coon",
       apiVersion: "v1",
-      googleClientId: "test-client-id",
+      githubClientId: "test-client-id",
     });
   });
 
@@ -147,7 +148,11 @@ describe("app assembly", () => {
     expect(response.status).toBe(422);
 
     const body = ZValidationBody.parse(await response.json());
-    expect(body.error.details.map((issue) => issue.path)).toEqual(["state", "codeChallenge"]);
+    expect(body.error.details.map((issue) => issue.path)).toEqual([
+      "state",
+      "codeChallenge",
+      "redirectUri",
+    ]);
   });
 
   it("answers unknown paths with the JSON 404 envelope", async () => {
@@ -200,6 +205,7 @@ describe("scheduled cron handler", () => {
       state: genToken(),
       codeChallenge: genToken(),
       codeVerifier: null,
+      redirectUri: "http://127.0.0.1:51789/callback",
       createdAt: now - HOUR_MS,
       expiresAt: now - 1,
     });
@@ -208,6 +214,7 @@ describe("scheduled cron handler", () => {
       state: liveState,
       codeChallenge: genToken(),
       codeVerifier: null,
+      redirectUri: "http://127.0.0.1:51789/callback",
       createdAt: now,
       expiresAt: now + HOUR_MS,
     });

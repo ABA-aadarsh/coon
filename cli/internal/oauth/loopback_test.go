@@ -20,6 +20,7 @@ import (
 type oauthStartPayload struct {
 	State         string `json:"state"`
 	CodeChallenge string `json:"codeChallenge"`
+	RedirectURI   string `json:"redirectUri"`
 }
 
 // newStartServer serves POST /api/v1/oauth/start and reports each decoded body.
@@ -118,7 +119,7 @@ func TestLoopbackLoginSuccess(t *testing.T) {
 
 	res, err := LoopbackLogin(LoginConfig{
 		BaseURL:        srv.URL,
-		GoogleClientID: "cid",
+		GitHubClientID: "cid",
 		OpenBrowser:    open,
 		Timeout:        10 * time.Second,
 	})
@@ -132,6 +133,9 @@ func TestLoopbackLoginSuccess(t *testing.T) {
 	}
 	if start.CodeChallenge != Challenge(res.Verifier) {
 		t.Errorf("registered challenge = %q, want %q", start.CodeChallenge, Challenge(res.Verifier))
+	}
+	if start.RedirectURI != res.RedirectURI {
+		t.Errorf("registered redirect = %q, result reports %q", start.RedirectURI, res.RedirectURI)
 	}
 	if res.Code != "the-code" {
 		t.Errorf("Code = %q, want the-code", res.Code)
@@ -147,11 +151,12 @@ func TestLoopbackLoginSuccess(t *testing.T) {
 	}
 	params := authURL.Query()
 	wantParams := map[string]string{
-		"client_id":     "cid",
-		"redirect_uri":  res.RedirectURI,
-		"response_type": "code",
-		"scope":         "openid email profile",
-		"state":         res.State,
+		"client_id":             "cid",
+		"redirect_uri":          res.RedirectURI,
+		"scope":                 "read:user user:email",
+		"state":                 res.State,
+		"code_challenge":        Challenge(res.Verifier),
+		"code_challenge_method": "S256",
 	}
 	for key, want := range wantParams {
 		if value := params.Get(key); value != want {
@@ -191,7 +196,7 @@ func TestLoopbackLoginStateMismatch(t *testing.T) {
 
 	res, err := LoopbackLogin(LoginConfig{
 		BaseURL:        srv.URL,
-		GoogleClientID: "cid",
+		GitHubClientID: "cid",
 		OpenBrowser:    open,
 		Timeout:        10 * time.Second,
 	})
@@ -214,7 +219,7 @@ func TestLoopbackLoginWrongPath(t *testing.T) {
 
 	res, err := LoopbackLogin(LoginConfig{
 		BaseURL:        srv.URL,
-		GoogleClientID: "cid",
+		GitHubClientID: "cid",
 		OpenBrowser:    open,
 		Timeout:        10 * time.Second,
 	})
@@ -239,7 +244,7 @@ func TestLoopbackLoginMissingCode(t *testing.T) {
 
 	res, err := LoopbackLogin(LoginConfig{
 		BaseURL:        srv.URL,
-		GoogleClientID: "cid",
+		GitHubClientID: "cid",
 		OpenBrowser:    open,
 		Timeout:        10 * time.Second,
 	})
@@ -259,7 +264,7 @@ func TestLoopbackLoginTimeout(t *testing.T) {
 	started := time.Now()
 	res, err := LoopbackLogin(LoginConfig{
 		BaseURL:        srv.URL,
-		GoogleClientID: "cid",
+		GitHubClientID: "cid",
 		OpenBrowser:    open,
 		Timeout:        200 * time.Millisecond,
 	})
@@ -278,7 +283,7 @@ func TestLoopbackLoginBrowserFailure(t *testing.T) {
 
 	res, err := LoopbackLogin(LoginConfig{
 		BaseURL:        srv.URL,
-		GoogleClientID: "cid",
+		GitHubClientID: "cid",
 		OpenBrowser:    open,
 		Timeout:        10 * time.Second,
 	})
@@ -305,7 +310,7 @@ func TestLoopbackLoginPortBusy(t *testing.T) {
 
 	_, err = LoopbackLogin(LoginConfig{
 		BaseURL:        srv.URL,
-		GoogleClientID: "cid",
+		GitHubClientID: "cid",
 		Port:           port,
 		OpenBrowser:    open,
 		Timeout:        10 * time.Second,
@@ -334,7 +339,7 @@ func TestLoopbackLoginStartErrorIsTyped(t *testing.T) {
 
 	_, err := LoopbackLogin(LoginConfig{
 		BaseURL:        srv.URL,
-		GoogleClientID: "cid",
+		GitHubClientID: "cid",
 		OpenBrowser:    open,
 		Timeout:        10 * time.Second,
 	})
@@ -355,7 +360,7 @@ func TestLoopbackLoginRequiresConfig(t *testing.T) {
 		name string
 		cfg  LoginConfig
 	}{
-		{"no base url", LoginConfig{GoogleClientID: "cid"}},
+		{"no base url", LoginConfig{GitHubClientID: "cid"}},
 		{"no client id", LoginConfig{BaseURL: "http://127.0.0.1:1"}},
 	}
 	for _, tc := range tests {

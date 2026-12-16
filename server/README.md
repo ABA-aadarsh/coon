@@ -4,7 +4,7 @@ The self-hosted half of coon: a Cloudflare Worker that stores project env values
 serves them to the CLI.
 
 - JSON API under `/api/v1` (Hono), D1 (SQLite) via Drizzle, encrypted at rest (AES-GCM).
-- Google OAuth only; the admin pre-allots slots, nobody self-signs-up.
+- GitHub OAuth only; the admin pre-allots slots, nobody self-signs-up.
 - Writes are CAS on a document revision — no silent overwrites.
 - Owner-only web UI at `/admin` (server-rendered, no JS).
 - One daily cron (`0 3 * * *`, 03:00 UTC): audit retention, expired sessions, expired
@@ -16,7 +16,7 @@ Local development lives in `../DEVELOPMENT.md`. This file is the operator guide.
 
 - Cloudflare account; a `workers.dev` subdomain is enough, a custom domain is optional.
 - Node ≥ 20 + npm (wrangler comes from `server/devDependencies`; no global installs).
-- Google Cloud project (OAuth client + consent screen).
+- A GitHub account (the OAuth App is created under it).
 - A base64 tool for the master key (`openssl`, or any equivalent).
 
 ## First deploy (once per server)
@@ -28,37 +28,47 @@ npm ci
 npx wrangler login          # once per machine
 ```
 
-1. **Create the database**
+1. **Create the database and a machine-local config**
 
    ```bash
    npx wrangler d1 create coon
+   cp wrangler.toml wrangler.local.toml     # Windows: copy wrangler.toml wrangler.local.toml
    ```
 
-   Copy the printed `database_id` into `wrangler.toml` — **both** D1 bindings:
-   the top-level `[[d1_databases]]` and `[[env.production.d1_databases]]`. They
-   point at the same database; the committed value is the placeholder
-   `replace-with-real-id`.
+   Copy the printed `database_id` into **both** D1 bindings of
+   `wrangler.local.toml`: the top-level `[[d1_databases]]` and
+   `[[env.production.d1_databases]]`. They point at the same database.
 
-2. **Register the Google OAuth client**
+   `wrangler.local.toml` is gitignored on purpose: a D1 id is account-specific,
+   so the committed `wrangler.toml` keeps the `replace-with-real-id` placeholder
+   and every operator fills their own local copy. Local dev, tests and e2e keep
+   using `wrangler.toml` — `--local` ignores the id. Remote commands (deploy,
+   remote migrations, remote secrets) take `-c wrangler.local.toml`.
 
-   In Google Cloud Console → APIs & Services → Credentials → Create credentials →
-   OAuth client ID → **Web application**. Authorized redirect URIs — **both**:
-   - `http://127.0.0.1:51789/callback` — CLI loopback login. Google requires the port;
-     51789 is fixed so one entry covers every CLI on every machine.
+   Keep the binding name **`DB`** in both files. The worker reads `c.env.DB`;
+   any other name makes every request fail.
+
+2. **Register the GitHub OAuth app**
+
+   GitHub → Settings → Developer settings → OAuth Apps → **New OAuth App**.
+   Homepage URL: your worker host. Authorization callback URLs — **both**:
+   - `http://127.0.0.1/callback` — CLI loopback login. GitHub ignores the port of a
+     registered loopback URI, so the CLI can bind any free port.
    - `https://<your-worker-host>/api/v1/oauth/web/callback` — owner `/admin` login.
 
-   OAuth consent screen: **Internal** if the team is on Google Workspace; otherwise
-   **External / Testing** with the team's gmails added as test users (100 test-user
-   limit — comfortably above the 50-user scale coon targets). No verification needed.
+   Turn **wildcard matching off** on both: a single-URI OAuth app has it enabled by
+   default, which would accept any path or subdomain below the registered URL.
+   There is no consent screen, app review or publishing step; any GitHub account can
+   log in as soon as it has a slot.
 
 3. **Set the four secrets**
 
    ```bash
    openssl rand -base64 32                          # generate; store it offline
-   npx wrangler secret put COON_OWNER_EMAIL --env production
-   npx wrangler secret put COON_MASTER_KEY --env production   # paste the 44-char value
-   npx wrangler secret put COON_GOOGLE_CLIENT_ID --env production
-   npx wrangler secret put COON_GOOGLE_CLIENT_SECRET --env production
+   npx wrangler secret put COON_OWNER_EMAIL --env production -c wrangler.local.toml
+   npx wrangler secret put COON_MASTER_KEY --env production -c wrangler.local.toml   # paste the 44-char value
+   npx wrangler secret put COON_GITHUB_CLIENT_ID --env production -c wrangler.local.toml
+   npx wrangler secret put COON_GITHUB_CLIENT_SECRET --env production -c wrangler.local.toml
    ```
 
    Each `secret put` prompts for the value; paste it and it is stored encrypted on
@@ -71,13 +81,13 @@ npx wrangler login          # once per machine
 4. **Apply migrations**
 
    ```bash
-   npx wrangler d1 migrations apply coon --remote
+   npx wrangler d1 migrations apply coon --remote -c wrangler.local.toml
    ```
 
 5. **Deploy**
 
    ```bash
-   npx wrangler deploy --env production
+   npx wrangler deploy --env production -c wrangler.local.toml
    ```
 
    The `[env.production]` block sets `ENVIRONMENT = "production"` and
@@ -102,15 +112,15 @@ failing field, never the value.
 ## Subsequent deploys
 
 ```bash
-npx wrangler d1 migrations apply coon --remote          # only when migrations were added
-npx wrangler deploy --env production
+npx wrangler d1 migrations apply coon --remote -c wrangler.local.toml   # only when migrations were added
+npx wrangler deploy --env production -c wrangler.local.toml
 ```
 
 - Migrations run **before** the deploy, never after.
 - Secrets do not need re-uploading unless they changed.
 - Release checklist: `scripts/check.sh` green, `docs/QA.md` passed against the real
-  deploy (including a real second-account Google login),
-  `npx wrangler secret list --env production` shows all four, cron observed running
+  deploy (including a real second-account GitHub login),
+  `npx wrangler secret list --env production -c wrangler.local.toml` shows all four, cron observed running
   once in prod, then the git tag + GitHub Release.
 
 ## Rollback
@@ -131,7 +141,7 @@ committed migration file.
   effect — the API and the UI read the recorded row — and editing
   `COON_OWNER_EMAIL` does not transfer ownership. Set both correctly before the
   first request — an owner change means a fresh database and a redeploy.
-- **`/admin` UI (owner only).** `GET /admin/login` starts the Google web flow
+- **`/admin` UI (owner only).** `GET /admin/login` starts the GitHub web flow
   (`/api/v1/oauth/web/callback`), cookies from then on. Pages: dashboard, slots,
   admins, projects (apps + environments), scopes, audit. Admins and users get the
   same 403 page; the UI never renders env values.
@@ -143,16 +153,16 @@ committed migration file.
   tokens or the master key. Retained 90 days, then pruned by the cron.
 - **Health / config.** `GET /health` is unauthenticated liveness.
   `GET /api/v1/config` returns `serverName`, `apiVersion` (`v1`) and the public
-  `googleClientId` — never a secret.
+  `githubClientId` — never a secret.
 
 ## Secrets
 
 | Name                        | Format                                                 | Purpose                                                     |
 | --------------------------- | ------------------------------------------------------ | ----------------------------------------------------------- |
-| `COON_OWNER_EMAIL`          | gmail address                                          | bootstraps the immutable owner account                      |
+| `COON_OWNER_EMAIL`          | email address                                          | bootstraps the immutable owner account                      |
 | `COON_MASTER_KEY`           | base64 of exactly 32 bytes (`openssl rand -base64 32`) | AES-256-GCM key for every env document                      |
-| `COON_GOOGLE_CLIENT_ID`     | string                                                 | OAuth client id (also served publicly via `/api/v1/config`) |
-| `COON_GOOGLE_CLIENT_SECRET` | string                                                 | OAuth client secret (server-side only)                      |
+| `COON_GITHUB_CLIENT_ID`     | string                                                 | OAuth client id (also served publicly via `/api/v1/config`) |
+| `COON_GITHUB_CLIENT_SECRET` | string                                                 | OAuth client secret (server-side only)                      |
 
 > **Losing `COON_MASTER_KEY` means every stored env value is unrecoverable.** Values
 > are encrypted at rest with that key and nothing keeps a copy. Generate it once,
@@ -161,9 +171,9 @@ committed migration file.
 
 - Never put secrets in `wrangler.toml`, in repo files, or in GitHub secrets for
   deployment — deploys run from the owner's machine.
-- The Google client secret is rotatable: create a new secret in the console,
-  `wrangler secret put COON_GOOGLE_CLIENT_SECRET`, done. Existing sessions survive
-  (id_token verification uses Google's JWKS, not the secret).
+- The GitHub client secret is rotatable: generate a new one in the OAuth app settings,
+  `wrangler secret put COON_GITHUB_CLIENT_SECRET -c wrangler.local.toml`, done. Existing sessions survive
+  (the secret is only used by the token exchange).
 - Rotating `COON_MASTER_KEY` is **not supported in v1** (the `key_id` column exists
   to make it possible later).
 
@@ -173,7 +183,7 @@ committed migration file.
 - CI/machine tokens not available (v1).
 - One environment per directory via `.coon.<app>`; multi-env same-dir needs `--out`
   one-offs.
-- Fixed OAuth loopback port 51789 (or `--port` + matching Google URI).
+- CLI loopback binds an OS-chosen free port (`--port` overrides); GitHub ignores the loopback port.
 - No secret rotation UI (manual re-encrypt script is a v2 item; documented as
   follow-up in `plans/17-open-questions.md`).
 

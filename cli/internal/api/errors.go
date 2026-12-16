@@ -48,7 +48,7 @@ func (e *Error) StatusCode() int {
 	switch e.Code {
 	case "UNAUTHORIZED":
 		return http.StatusUnauthorized
-	case "FORBIDDEN", "SLOT_NOT_FOUND", "SUB_MISMATCH":
+	case "FORBIDDEN", "SLOT_NOT_FOUND", "ACCOUNT_MISMATCH":
 		return http.StatusForbidden
 	case "VALIDATION":
 		return http.StatusUnprocessableEntity

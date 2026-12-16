@@ -42,5 +42,5 @@ crons = ["0 3 * * *"]
 # Secrets (never committed, never in this file):
 #   wrangler secret put COON_OWNER_EMAIL
 #   wrangler secret put COON_MASTER_KEY
-#   wrangler secret put COON_GOOGLE_CLIENT_ID
-#   wrangler secret put COON_GOOGLE_CLIENT_SECRET
+#   wrangler secret put COON_GITHUB_CLIENT_ID
+#   wrangler secret put COON_GITHUB_CLIENT_SECRET

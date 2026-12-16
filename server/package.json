@@ -7,7 +7,7 @@
     "dev": "wrangler dev --local --port 8787",
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "wrangler d1 migrations apply coon --local",
-    "db:migrate:prod": "wrangler d1 migrations apply coon --remote",
+    "db:migrate:prod": "wrangler d1 migrations apply coon --remote -c wrangler.local.toml",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
