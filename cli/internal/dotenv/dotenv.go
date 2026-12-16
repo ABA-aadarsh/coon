@@ -119,16 +119,20 @@ func Parse(raw string, warn func(key string)) (map[string]string, error) {
 	return values, nil
 }
 
-// parseValue decodes the text after the first "=" on line n. Only an unquoted
-// value is trimmed; quoted values keep every byte the quotes enclose.
+// parseValue decodes the text after the first "=" on line n. Whitespace
+// around the value is never part of it: it is trimmed BEFORE the quoted/
+// unquoted decision, so `KEY = "admin"` parses to admin, not to the literal
+// "admin". Whitespace inside quotes is preserved verbatim — quoting is what
+// protects it.
 func parseValue(raw string, line int) (string, error) {
+	raw = strings.TrimSpace(raw)
 	switch {
 	case strings.HasPrefix(raw, `"`):
 		return parseDoubleQuoted(raw, line)
 	case strings.HasPrefix(raw, `'`):
 		return parseSingleQuoted(raw, line)
 	default:
-		return strings.TrimSpace(raw), nil
+		return raw, nil
 	}
 }
 

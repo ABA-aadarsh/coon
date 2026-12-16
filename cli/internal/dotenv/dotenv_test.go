@@ -81,6 +81,37 @@ func TestParse(t *testing.T) {
 	}
 }
 
+// TestParseWhitespaceBeforeQuotedValue is the regression for the push
+// corruption bug: whitespace between "=" and an opening quote must be trimmed
+// BEFORE the quoted/unquoted decision, so `KEY = "admin"` stores admin — not
+// the literal "admin" with quotes. Whitespace inside quotes is preserved.
+func TestParseWhitespaceBeforeQuotedValue(t *testing.T) {
+	tests := []struct {
+		line string
+		want string
+	}{
+		{`KEY = "admin"`, "admin"},
+		{`KEY= "admin"`, "admin"},
+		{"KEY =\t\"admin\"", "admin"},
+		{`KEY = 'admin'`, "admin"},
+		{`KEY = " admin "`, " admin "},
+		{`KEY = "a \"b\""`, `a "b"`},
+		{`KEY = ""`, ""},
+		{`KEY = ''`, ""},
+		{`KEY = admin`, "admin"},
+	}
+	for _, tt := range tests {
+		got, err := Parse(tt.line+"\n", nil)
+		if err != nil {
+			t.Errorf("Parse(%q): %v", tt.line, err)
+			continue
+		}
+		if got["KEY"] != tt.want {
+			t.Errorf("Parse(%q)[KEY] = %q, want %q", tt.line, got["KEY"], tt.want)
+		}
+	}
+}
+
 func TestParseCRLF(t *testing.T) {
 	raw := "# comment\r\nA=1\r\nB=\"two words\"\r\n"
 	got, err := Parse(raw, nil)
@@ -103,6 +134,7 @@ func TestParseErrors(t *testing.T) {
 		{name: "no equals", raw: "A=1\nbroken\nB=2\n", line: 2, msg: "invalid line 2: no '='"},
 		{name: "bad key", raw: "1BAD=x\n", line: 1, msg: `invalid line 1: invalid key "1BAD"`},
 		{name: "unterminated double", raw: "A=\"x\n", line: 1, msg: "invalid line 1: unterminated double-quoted value"},
+		{name: "unterminated after leading space", raw: "A= \"x\n", line: 1, msg: "invalid line 1: unterminated double-quoted value"},
 		{name: "unterminated single", raw: "A='x\n", line: 1, msg: "invalid line 1: unterminated single-quoted value"},
 		{name: "trailing text", raw: "A=\"x\" junk\n", line: 1, msg: "invalid line 1: unexpected text after quoted value"},
 		{name: "line after comments", raw: "# c\n\nA=1\nBAD\n", line: 4, msg: "invalid line 4: no '='"},
