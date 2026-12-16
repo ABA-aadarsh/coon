@@ -262,7 +262,7 @@ func failure(err error) error {
 		if summary := detailsSummary(apiErr.Details); summary != "" {
 			msg += " (" + summary + ")"
 		}
-		return WithExitCode(ExitCodeFor(err), errors.New(msg))
+		return &ExitError{Code: ExitCodeFor(err), Err: errors.New(msg), Cause: apiErr}
 	}
 	return WithExitCode(ExitCodeFor(err), err)
 }

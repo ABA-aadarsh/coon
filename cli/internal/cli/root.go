@@ -44,6 +44,7 @@ func NewRootCmd() *cobra.Command {
 		newSyncCmd(),
 		newPushCmd(),
 		newResolveCmd(),
+		newErrorsCmd(),
 		newAdminCmd(),
 	)
 
@@ -51,7 +52,14 @@ func NewRootCmd() *cobra.Command {
 }
 
 // Execute runs the root command with the process arguments. Errors are returned
-// unwrapped for main to print once; main maps them via ExitCodeFor.
+// unwrapped for main to print once; main maps them via ExitCodeFor. Every
+// failure is first recorded in the local error log (best-effort, see
+// recordFailure), the single point where all command errors funnel.
 func Execute() error {
-	return NewRootCmd().Execute()
+	cmd := NewRootCmd()
+	executed, err := cmd.ExecuteC()
+	if err != nil {
+		recordFailure(executed, err)
+	}
+	return err
 }

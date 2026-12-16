@@ -5,6 +5,7 @@
 //
 //	config.json          registry + default server (this file)
 //	servers/<name>.json  per-server session (never touched by this package)
+//	errors.jsonl         local failure log, one JSON line per failed command
 //
 // The registry never contains tokens.
 package config
@@ -26,6 +27,8 @@ const (
 	registryFileName = "config.json"
 	// sessionsDirName holds one session file per server.
 	sessionsDirName = "servers"
+	// errorLogFileName is the local failure log (plans/07-cli-overview.md).
+	errorLogFileName = "errors.jsonl"
 	// registryVersion is the only registry schema version this CLI writes.
 	registryVersion = 1
 
@@ -70,6 +73,9 @@ func ConfigPath() string { return filepath.Join(Dir(), registryFileName) }
 func SessionPath(name string) string {
 	return filepath.Join(Dir(), sessionsDirName, name+".json")
 }
+
+// ErrorLogPath returns the local failure-log path (internal/errlog writes it).
+func ErrorLogPath() string { return filepath.Join(Dir(), errorLogFileName) }
 
 // Load reads the global registry. A missing file is not an error: it yields an
 // empty registry. A corrupt file yields *InvalidError and is left untouched —

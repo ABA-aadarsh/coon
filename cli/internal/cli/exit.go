@@ -36,6 +36,11 @@ const (
 type ExitError struct {
 	Code ExitCode
 	Err  error
+	// Cause is the original error before failure() reshaped it into a plain
+	// user message; nil when no reshaping happened. Diagnostics (the local
+	// error log) read it to recover structured details — e.g. the server's
+	// stable error code — that the flattened message no longer carries.
+	Cause error
 }
 
 // Error implements error.

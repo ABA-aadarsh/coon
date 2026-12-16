@@ -38,7 +38,9 @@ are kept under that local marker.
 
 Admin commands live under `coon admin` (slots, admins, projects, apps,
 environments, scopes, audit); `--json` on every list command. `coon <cmd> --help`
-is the reference for flags.
+is the reference for flags. Failed commands append a privacy-safe line to a
+local `errors.jsonl`; `coon errors --top` shows what fails most, `--since`
+filters, `COON_NO_ERROR_LOG=1` disables.
 
 ## Repository layout
 
