@@ -8,6 +8,7 @@
 # Environment:
 #   COON_INSTALL_DIR  installation directory (default: $HOME/.local/bin)
 #   COON_VERSION      version to install when no positional version is given
+#   COON_SKIP_GPG=1   skip GPG signature verification (checksum-only, not recommended)
 set -eu
 
 REPO="ABA-aadarsh/coon"
@@ -61,8 +62,13 @@ case "$(uname -m)" in
 esac
 asset="coon-${os}-${arch}"
 
-if ! command -v gpg >/dev/null 2>&1; then
-  die "gpg is required to verify the release signature; install gnupg and run the installer again"
+skip_gpg=0
+if [ "${COON_SKIP_GPG:-}" = "1" ]; then
+  skip_gpg=1
+fi
+
+if [ "$skip_gpg" = "0" ] && ! command -v gpg >/dev/null 2>&1; then
+  die "gpg is required to verify the release signature; install gnupg or set COON_SKIP_GPG=1 to skip signature verification (not recommended; checksum only)"
 fi
 
 if command -v sha256sum >/dev/null 2>&1; then
@@ -98,8 +104,12 @@ base_url="https://github.com/${REPO}/releases/download/${tag}"
 printf "downloading coon %s (%s)...\n" "$tag" "$asset"
 download "${base_url}/${asset}" "$tmp/${asset}" || die "failed to download ${asset} for release ${tag}"
 download "${base_url}/checksums.txt" "$tmp/checksums.txt" || die "failed to download checksums.txt for release ${tag}"
-download "${base_url}/${asset}.asc" "$tmp/${asset}.asc" || die "failed to download the signature for ${asset}"
-download "$PUBLIC_KEY_URL" "$tmp/release-key.asc" || die "failed to download the release public key"
+if [ "$skip_gpg" = "0" ]; then
+  download "${base_url}/${asset}.asc" "$tmp/${asset}.asc" || die "failed to download the signature for ${asset}"
+  download "$PUBLIC_KEY_URL" "$tmp/release-key.asc" || die "failed to download the release public key"
+else
+  printf 'warning: COON_SKIP_GPG=1 — skipping GPG signature verification; checksum only\n' >&2
+fi
 
 expected="$(awk -v f="$asset" '{
   name=$2
@@ -114,14 +124,16 @@ if [ "$actual" != "$expected" ]; then
   die "checksum mismatch for ${asset}: got ${actual}, want ${expected}"
 fi
 
-gnupg_home="$tmp/gnupg"
-mkdir -p "$gnupg_home"
-chmod 700 "$gnupg_home"
-if ! gpg --batch --quiet --homedir "$gnupg_home" --import "$tmp/release-key.asc" >/dev/null 2>&1; then
-  die "failed to import the release public key (is the pinned key configured?)"
-fi
-if ! gpg --batch --quiet --homedir "$gnupg_home" --verify "$tmp/${asset}.asc" "$tmp/${asset}" >/dev/null 2>&1; then
-  die "GPG signature verification failed for ${asset}"
+if [ "$skip_gpg" = "0" ]; then
+  gnupg_home="$tmp/gnupg"
+  mkdir -p "$gnupg_home"
+  chmod 700 "$gnupg_home"
+  if ! gpg --batch --quiet --homedir "$gnupg_home" --import "$tmp/release-key.asc" >/dev/null 2>&1; then
+    die "failed to import the release public key (is the pinned key configured?)"
+  fi
+  if ! gpg --batch --quiet --homedir "$gnupg_home" --verify "$tmp/${asset}.asc" "$tmp/${asset}" >/dev/null 2>&1; then
+    die "GPG signature verification failed for ${asset}"
+  fi
 fi
 
 mkdir -p "$INSTALL_DIR"

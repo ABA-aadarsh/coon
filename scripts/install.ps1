@@ -7,6 +7,7 @@
 # Environment:
 #   COON_INSTALL_DIR  installation directory (default: %USERPROFILE%\.local\bin)
 #   COON_VERSION      version to install when no positional version is given
+#   COON_SKIP_GPG=1   skip GPG signature verification (checksum-only, not recommended)
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
@@ -21,10 +22,34 @@ if (-not $Version) {
     $Version = if ($env:COON_VERSION) { $env:COON_VERSION } else { "latest" }
 }
 $PublicKeyUrl = "https://raw.githubusercontent.com/$Repo/main/cli/internal/update/release-key.asc"
+$SkipGpg = $env:COON_SKIP_GPG -in @("1", "true", "yes")
 
 function Fail([string]$Message) {
     [Console]::Error.WriteLine("error: $Message")
     exit 1
+}
+
+function Get-Sha256([string]$Path) {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $stream = [System.IO.File]::OpenRead($Path)
+    try {
+        $bytes = $sha.ComputeHash($stream)
+        return ([System.BitConverter]::ToString($bytes) -replace "-", "").ToLowerInvariant()
+    } finally {
+        $stream.Dispose()
+        $sha.Dispose()
+    }
+}
+
+function Invoke-Gpg([string[]]$Arguments) {
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & gpg @Arguments *> $null
+        return $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previous
+    }
 }
 
 $existing = Get-Command coon -ErrorAction SilentlyContinue
@@ -55,8 +80,8 @@ $arch = switch ($osArch.ToUpperInvariant()) {
 }
 $asset = "coon-windows-$arch.exe"
 
-if (-not (Get-Command gpg -ErrorAction SilentlyContinue)) {
-    Fail "gpg is required to verify the release signature; install GnuPG (https://gnupg.org/download/) and run the installer again"
+if (-not $SkipGpg -and -not (Get-Command gpg -ErrorAction SilentlyContinue)) {
+    Fail "gpg is required to verify the release signature; install GnuPG (https://gnupg.org/download/) or set COON_SKIP_GPG=1 to skip signature verification (not recommended; checksum only)"
 }
 
 if ($Version -eq "latest") {
@@ -91,8 +116,10 @@ try {
     try {
         Invoke-WebRequest -Uri "$baseUrl/$asset" -OutFile $binaryPath -UseBasicParsing
         Invoke-WebRequest -Uri "$baseUrl/checksums.txt" -OutFile $checksumsPath -UseBasicParsing
-        Invoke-WebRequest -Uri "$baseUrl/$asset.asc" -OutFile $sigPath -UseBasicParsing
-        Invoke-WebRequest -Uri $PublicKeyUrl -OutFile $keyPath -UseBasicParsing
+        if (-not $SkipGpg) {
+            Invoke-WebRequest -Uri "$baseUrl/$asset.asc" -OutFile $sigPath -UseBasicParsing
+            Invoke-WebRequest -Uri $PublicKeyUrl -OutFile $keyPath -UseBasicParsing
+        }
     } catch {
         Fail "download failed for release ${tag}: $($_.Exception.Message)"
     }
@@ -111,20 +138,22 @@ try {
     if (-not $expected) {
         Fail "checksums.txt has no entry for $asset"
     }
-    $actual = (Get-FileHash -Algorithm SHA256 -Path $binaryPath).Hash.ToLowerInvariant()
+    $actual = Get-Sha256 $binaryPath
     if ($actual -ne $expected) {
         Fail "checksum mismatch for ${asset}: got $actual, want $expected"
     }
 
-    $gnupgHome = Join-Path $tmp "gnupg"
-    New-Item -ItemType Directory -Path $gnupgHome -Force | Out-Null
-    & gpg --batch --quiet --homedir $gnupgHome --import $keyPath 2>$null
-    if ($LASTEXITCODE -ne 0) {
-        Fail "failed to import the release public key (is the pinned key configured?)"
-    }
-    & gpg --batch --quiet --homedir $gnupgHome --verify $sigPath $binaryPath 2>$null
-    if ($LASTEXITCODE -ne 0) {
-        Fail "GPG signature verification failed for $asset"
+    if ($SkipGpg) {
+        [Console]::Error.WriteLine("warning: COON_SKIP_GPG=1 - skipping GPG signature verification; checksum only")
+    } else {
+        $gnupgHome = Join-Path $tmp "gnupg"
+        New-Item -ItemType Directory -Path $gnupgHome -Force | Out-Null
+        if ((Invoke-Gpg @("--batch", "--quiet", "--homedir", $gnupgHome, "--import", $keyPath)) -ne 0) {
+            Fail "failed to import the release public key (is the pinned key configured?)"
+        }
+        if ((Invoke-Gpg @("--batch", "--quiet", "--homedir", $gnupgHome, "--verify", $sigPath, $binaryPath)) -ne 0) {
+            Fail "GPG signature verification failed for $asset"
+        }
     }
 
     New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null

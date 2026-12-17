@@ -77,8 +77,10 @@ The installer detects OS and architecture, downloads the release binary, verifie
 its SHA256 checksum and GPG signature, installs to `~/.local/bin`
 (`%USERPROFILE%\.local\bin` on Windows; override with `COON_INSTALL_DIR`), and
 prints PATH instructions without touching your shell config. If `coon` is
-already installed it points you at `coon update` instead. `gpg` is required for
-verification and the installer refuses to skip it. The pinned release-signing
+already installed it points you at `coon update` instead. By default `gpg` is
+required for verification; set `COON_SKIP_GPG=1` to explicitly skip the
+signature check and install with checksum verification only (not recommended;
+the installer prints a warning). The pinned release-signing
 public key lives at
 [`cli/internal/update/release-key.asc`](cli/internal/update/release-key.asc) and
 is attached to every release as `coon-release-key.asc`.
