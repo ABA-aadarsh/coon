@@ -1,0 +1,128 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version (e.g., 1.1.0, without v prefix)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: build, sign and publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: cli/go.mod
+          cache-dependency-path: cli/go.sum
+
+      - name: Determine version
+        id: version
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            version="${{ inputs.version }}"
+          else
+            version="${GITHUB_REF_NAME}"
+          fi
+          version="${version#v}"
+          if [ -z "$version" ]; then
+            echo "::error::version is required"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+
+      - name: Test CLI
+        working-directory: cli
+        run: go test ./...
+
+      - name: Build release binaries
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: bash scripts/build.sh "$VERSION"
+
+      - name: Check pinned public key is configured
+        run: |
+          if ! grep -q "BEGIN PGP PUBLIC KEY BLOCK" cli/internal/update/release-key.asc; then
+            echo "::error::cli/internal/update/release-key.asc is still a placeholder; install the release-signing public key before releasing"
+            exit 1
+          fi
+          cp cli/internal/update/release-key.asc cli/dist/coon-release-key.asc
+
+      - name: Import GPG signing key
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+        run: |
+          if [ -z "$GPG_PRIVATE_KEY" ]; then
+            echo "::error::GPG_PRIVATE_KEY secret is not set"
+            exit 1
+          fi
+          printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --import
+
+      - name: Sign release artifacts
+        working-directory: cli/dist
+        env:
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          for f in \
+            coon-linux-amd64 \
+            coon-linux-arm64 \
+            coon-darwin-amd64 \
+            coon-darwin-arm64 \
+            coon-windows-amd64.exe \
+            checksums.txt; do
+            gpg --batch --yes --pinentry-mode loopback \
+              --passphrase "$GPG_PASSPHRASE" \
+              --armor --detach-sign --output "$f.asc" "$f"
+          done
+
+      - name: Verify signatures against pinned public key
+        working-directory: cli/dist
+        run: |
+          verify_home="$RUNNER_TEMP/coon-verify-gnupg"
+          rm -rf "$verify_home"
+          mkdir -p "$verify_home"
+          chmod 700 "$verify_home"
+          gpg --batch --quiet --homedir "$verify_home" --import coon-release-key.asc
+          for f in \
+            coon-linux-amd64 \
+            coon-linux-arm64 \
+            coon-darwin-amd64 \
+            coon-darwin-arm64 \
+            coon-windows-amd64.exe \
+            checksums.txt; do
+            gpg --batch --quiet --homedir "$verify_home" --verify "$f.asc" "$f"
+          done
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          assets=(
+            cli/dist/coon-linux-amd64 cli/dist/coon-linux-amd64.asc
+            cli/dist/coon-linux-arm64 cli/dist/coon-linux-arm64.asc
+            cli/dist/coon-darwin-amd64 cli/dist/coon-darwin-amd64.asc
+            cli/dist/coon-darwin-arm64 cli/dist/coon-darwin-arm64.asc
+            cli/dist/coon-windows-amd64.exe cli/dist/coon-windows-amd64.exe.asc
+            cli/dist/checksums.txt cli/dist/checksums.txt.asc
+            cli/dist/coon-release-key.asc
+          )
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${assets[@]}" --clobber
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "coon v$VERSION" --generate-notes "${assets[@]}"
+          else
+            gh release create "$TAG" --title "coon v$VERSION" --generate-notes "${assets[@]}"
+          fi

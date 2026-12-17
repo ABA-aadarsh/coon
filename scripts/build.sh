@@ -9,7 +9,9 @@ cd "$SCRIPT_DIR/../cli"
 VERSION="${1:-dev}"
 # Owner decision 2026-11-29: gate raised 5 MB -> 10 MiB (10,485,760 bytes); see plans/07.
 SIZE_GATE=10485760
-LDFLAGS="-s -w -X github.com/coon/cli/internal/version.Version=${VERSION}"
+COMMIT="${GIT_COMMIT:-$(git rev-parse --short HEAD 2>/dev/null || echo "")}"
+BUILD_DATE="${BUILD_DATE:-$(date -u +%Y-%m-%d)}"
+LDFLAGS="-s -w -X github.com/coon/cli/internal/version.Version=${VERSION} -X github.com/coon/cli/internal/version.Commit=${COMMIT} -X github.com/coon/cli/internal/version.BuildDate=${BUILD_DATE}"
 
 # owner decision 2026-11-29: pin release toolchain to go1.24 (size gate 10 MiB; see plans/07). GOTOOLCHAIN auto-downloads go1.24.0 on first run.
 export GOTOOLCHAIN="go1.24.0"
@@ -44,8 +46,10 @@ for target in "${TARGETS[@]}"; do
 done
 
 echo "build: sha256"
+CHECKSUM_FILES=(coon-windows-amd64.exe coon-darwin-arm64 coon-darwin-amd64 coon-linux-amd64 coon-linux-arm64)
 if command -v sha256sum >/dev/null 2>&1; then
-  sha256sum dist/coon-*
+  (cd dist && sha256sum "${CHECKSUM_FILES[@]}" > checksums.txt)
 else
-  shasum -a 256 dist/coon-*
+  (cd dist && shasum -a 256 "${CHECKSUM_FILES[@]}" > checksums.txt)
 fi
+cat dist/checksums.txt

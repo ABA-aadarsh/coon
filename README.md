@@ -61,16 +61,51 @@ typed to your repo, and impossible to overwrite by accident — this is it.
 
 ## Install
 
-Grab the binary for your platform from the
-[latest release](https://github.com/ABA-aadarsh/coon/releases)
-(`coon-windows-amd64.exe`, `coon-darwin-arm64`, `coon-linux-amd64`, …, with sha256
-sums) and drop it on your `PATH`. There is no auto-update: a new version is a new
-download. Or build it yourself:
+One command on Linux or macOS:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ABA-aadarsh/coon/main/scripts/install.sh | sh
+```
+
+On Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/ABA-aadarsh/coon/main/scripts/install.ps1 | iex
+```
+
+The installer detects OS and architecture, downloads the release binary, verifies
+its SHA256 checksum and GPG signature, installs to `~/.local/bin`
+(`%USERPROFILE%\.local\bin` on Windows; override with `COON_INSTALL_DIR`), and
+prints PATH instructions without touching your shell config. If `coon` is
+already installed it points you at `coon update` instead. `gpg` is required for
+verification and the installer refuses to skip it. The pinned release-signing
+public key lives at
+[`cli/internal/update/release-key.asc`](cli/internal/update/release-key.asc) and
+is attached to every release as `coon-release-key.asc`.
+
+Pin a version with `sh -s -- 1.1.0` (or `COON_VERSION=1.1.0`) on Unix, or
+`.\install.ps1 1.1.0` on Windows.
+
+Update an installed binary:
+
+```bash
+coon version                              # version + commit + build date
+coon update --check                       # check only, change nothing
+coon update                               # show release notes, confirm, verify, replace
+coon update --force --yes                 # reinstall even when up to date
+```
+
+Or build it yourself:
 
 ```bash
 cd cli && go build ./cmd/coon     # dev build
-bash scripts/build.sh 1.0.0       # release build, all 5 targets + size gate
+bash scripts/build.sh 1.0.0       # release build, all 5 targets + size gate + checksums.txt
 ```
+
+Release builds are also automated by `.github/workflows/release.yml` on `v*`
+tags (or manual dispatch): it builds all five targets, generates
+`checksums.txt`, GPG-signs every binary and the checksums file, and publishes
+them with the public key.
 
 A running coon **server** is required — see
 [Deploying the server](#deploying-the-server) if you're the one hosting it.
