@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>coon — encrypted .env sync for small teams</title>
+  <meta name="description" content="coon is a CLI-first .env sync tool for small teams. One Go binary creates per-app, per-environment files from a server you host; values are encrypted at rest and pushes are revision-checked.">
+  <link rel="stylesheet" href="styles.css">
+  <script src="script.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <nav class="container nav" aria-label="Primary">
+      <a class="brand" href="./" aria-label="coon home">coon</a>
+      <ul class="nav-links">
+        <li><a href="https://github.com/ABA-aadarsh/coon">GitHub</a></li>
+        <li><a href="https://github.com/ABA-aadarsh/coon/blob/main/README.md">README</a></li>
+        <li><a href="https://github.com/ABA-aadarsh/coon/releases">Releases</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main id="main" class="container">
+    <section class="hero" aria-labelledby="hero-title">
+      <p class="release-line">
+        Current release: <a href="https://github.com/ABA-aadarsh/coon/releases/tag/v1.2.0"><strong>v1.2.0</strong></a>
+        · <a href="https://github.com/ABA-aadarsh/coon/releases/latest">download the latest release</a>
+      </p>
+      <h1 id="hero-title">Encrypted .env sync for small teams</h1>
+      <p class="lead">
+        coon is a CLI-first environment-file sync tool. One small Go binary creates
+        per-app, per-environment files from a server you host. Values are encrypted at
+        rest with AES-GCM under your deploy-time master key, and edits push back under
+        a revision check — a silent overwrite is not an available outcome.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="#install">Install the CLI</a>
+        <a class="btn btn-secondary" href="https://github.com/ABA-aadarsh/coon/blob/main/server/README.md">Server setup guide</a>
+      </div>
+
+      <figure class="hero-video" id="tutorial-video" data-video-url="">
+        <!--
+          TUTORIAL VIDEO PLACEHOLDER (16:9).
+          The real tutorial URL is not available yet. When it is, replace the
+          .video-placeholder div inside .video-frame with a 16:9 embed and set
+          data-video-url on this figure, for example:
+
+          <iframe class="video-embed"
+                  src="https://www.youtube-nocookie.com/embed/VIDEO_ID"
+                  title="coon tutorial: deploy the server, install the CLI, first sync"
+                  allowfullscreen></iframe>
+
+          Keep the embed inside .video-frame so it stays 16:9 at every width.
+        -->
+        <div class="video-frame">
+          <div class="video-placeholder">
+            <span class="play-mark" aria-hidden="true">▶</span>
+            <p class="video-label">VIDEO (YouTube embed, 16:9) — placeholder</p>
+            <p class="video-caption">Tutorial: clone + deploy the server → install the CLI → first sync + push demo</p>
+          </div>
+        </div>
+        <figcaption>Tutorial coming soon. This frame is already 16:9 for the real embed.</figcaption>
+      </figure>
+    </section>
+
+    <section class="not-box" aria-labelledby="not-title">
+      <h2 id="not-title">What coon is not</h2>
+      <ul>
+        <li><strong>Not a Vault or Infisical replacement.</strong> No per-key ACLs, no PKI, no dynamic secrets, no lease renewal.</li>
+        <li><strong>Not a hosted service.</strong> You run the server for your own team; there is no coon cloud.</li>
+        <li><strong>Not a general secret store, password manager, or authentication provider.</strong></li>
+        <li><strong>Not a web-first product.</strong> The terminal CLI is the main client; the owner gets a minimal <code>/admin</code> page.</li>
+        <li><strong>Planned non-goals for now:</strong> CI machine tokens, <code>coon exec</code>, and secret rotation.</li>
+      </ul>
+      <p class="not-footer">If you need any of the above, pick the right tool. If you want env files encrypted on a server you control, typed to your repo, and impossible to overwrite by accident, keep reading.</p>
+    </section>
+
+    <section class="install" id="install" aria-labelledby="install-title">
+      <h2 id="install-title">Install the CLI</h2>
+      <p>
+        One command detects your OS and architecture, downloads the release binary, verifies
+        it, and installs it to <code>~/.local/bin</code> (<code>%USERPROFILE%\.local\bin</code>
+        on Windows; override with <code>COON_INSTALL_DIR</code>). A running coon server is
+        required — if you are the one hosting it, follow the
+        <a href="https://github.com/ABA-aadarsh/coon/blob/main/server/README.md">server setup guide</a>.
+      </p>
+
+      <div class="install-tabs" data-tabs>
+        <div class="tab-list" role="tablist" aria-label="Install platform">
+          <button class="tab" type="button" role="tab" id="tab-unix" aria-controls="panel-unix" aria-selected="true" data-tab="unix">macOS / Linux</button>
+          <button class="tab" type="button" role="tab" id="tab-windows" aria-controls="panel-windows" aria-selected="false" tabindex="-1" data-tab="windows">Windows</button>
+        </div>
+
+        <div class="tab-panel" id="panel-unix" role="tabpanel" aria-labelledby="tab-unix" tabindex="0">
+          <p class="panel-label">macOS / Linux (sh)</p>
+          <div class="code-block">
+            <pre><code id="cmd-unix">curl -fsSL https://raw.githubusercontent.com/ABA-aadarsh/coon/main/scripts/install.sh | sh</code></pre>
+            <button class="copy-btn" type="button" data-copy-target="cmd-unix" hidden>Copy</button>
+            <span class="copy-status" role="status" aria-live="polite"></span>
+          </div>
+          <p class="panel-note">Requires <code>sh</code>, <code>curl</code> or <code>wget</code>, <code>sha256sum</code> or <code>shasum</code>, and <code>gpg</code> unless skipped.</p>
+        </div>
+
+        <div class="tab-panel" id="panel-windows" role="tabpanel" aria-labelledby="tab-windows" tabindex="0">
+          <p class="panel-label">Windows (PowerShell)</p>
+          <div class="code-block">
+            <pre><code id="cmd-windows">irm https://raw.githubusercontent.com/ABA-aadarsh/coon/main/scripts/install.ps1 | iex</code></pre>
+            <button class="copy-btn" type="button" data-copy-target="cmd-windows" hidden>Copy</button>
+            <span class="copy-status" role="status" aria-live="polite"></span>
+          </div>
+          <p class="panel-note">Requires Windows amd64 and <code>gpg</code> unless skipped. Only <code>windows/amd64</code> is published.</p>
+        </div>
+      </div>
+      <noscript>
+        <p class="panel-note">JavaScript is off, so both platform commands are shown above and the copy buttons are hidden. Select a command and copy it manually.</p>
+      </noscript>
+
+      <div class="verify-note" aria-labelledby="verify-title">
+        <h3 id="verify-title">Checksum and GPG verification</h3>
+        <p>
+          By default the installer verifies the downloaded binary's <strong>SHA256 checksum</strong>
+          against the release's <code>checksums.txt</code> and verifies its <strong>GPG signature</strong>
+          against the pinned release-signing public key
+          (<a href="https://github.com/ABA-aadarsh/coon/blob/main/cli/internal/update/release-key.asc"><code>cli/internal/update/release-key.asc</code></a>).
+          Both checks run before anything is installed. If <code>gpg</code> is missing, the installer stops.
+        </p>
+        <p class="warn">
+          <strong>Warning: setting <code>COON_SKIP_GPG=1</code> skips the GPG signature check</strong>
+          and installs with checksum verification only. It is not recommended; the installer prints
+          a warning when you do it. Use it only when you knowingly accept the weaker check.
+        </p>
+        <p>
+          Pin a version with <code>sh -s -- 1.2.0</code> (or <code>COON_VERSION=1.2.0</code>) on Unix,
+          or <code>.\install.ps1 1.2.0</code> on Windows. Release artifacts and signatures live on
+          <a href="https://github.com/ABA-aadarsh/coon/releases">Releases</a>; for the current release see
+          <a href="https://github.com/ABA-aadarsh/coon/releases/tag/v1.2.0">v1.2.0</a> and its
+          <a href="https://github.com/ABA-aadarsh/coon/releases/download/v1.2.0/checksums.txt">checksums.txt</a>.
+        </p>
+      </div>
+    </section>
+
+    <section class="features" id="features" aria-labelledby="features-title">
+      <h2 id="features-title">Features</h2>
+
+      <article class="feature">
+        <div class="feature-copy">
+          <h3>A server you host</h3>
+          <p>
+            The server is a Cloudflare Worker backed by a D1 database. Values are encrypted at
+            rest with AES-GCM under the deploy-time master key you set when deploying. Access is
+            GitHub OAuth gated by slots: an admin pre-allots GitHub accounts, there is no
+            self-signup, and the owner gets a minimal <code>/admin</code> page.
+          </p>
+        </div>
+        <figure class="feature-media">
+          <!-- IMAGE PLACEHOLDER: replace .media-placeholder with <img src="..." alt="..."> under site/ (relative path). -->
+          <div class="media-placeholder" data-image-placeholder data-image-src="">
+            <span class="media-label">image / terminal screenshot</span>
+            <span class="media-alt">Server you host architecture</span>
+          </div>
+        </figure>
+      </article>
+
+      <article class="feature feature-reverse">
+        <div class="feature-copy">
+          <h3>Revisions, not silent overwrites</h3>
+          <p>
+            Every push carries the document revision it was derived from, and the server accepts
+            it only while that revision is current. A diverged push writes a
+            <code>.coon.&lt;app&gt;.conflict-resolve</code> file instead of overwriting anything;
+            <code>coon resolve</code> settles it deliberately.
+          </p>
+        </div>
+        <figure class="feature-media">
+          <!-- IMAGE PLACEHOLDER: replace .media-placeholder with <img src="..." alt="..."> under site/ (relative path). -->
+          <div class="media-placeholder" data-image-placeholder data-image-src="">
+            <span class="media-label">image / terminal screenshot</span>
+            <span class="media-alt">Revision conflict and coon resolve terminal example</span>
+          </div>
+        </figure>
+      </article>
+
+      <article class="feature">
+        <div class="feature-copy">
+          <h3>Local-only values stay local</h3>
+          <p>
+            Anything below a <code># coon:local</code> marker in your env file is never pushed,
+            survives <code>coon sync</code>, and can shadow a server value without changing the
+            server. A hand-written <code>.env</code> or <code>.dev.vars</code> is not destroyed
+            on first sync.
+          </p>
+        </div>
+        <figure class="feature-media">
+          <!-- IMAGE PLACEHOLDER: replace .media-placeholder with <img src="..." alt="..."> under site/ (relative path). -->
+          <div class="media-placeholder" data-image-placeholder data-image-src="">
+            <span class="media-label">image / terminal screenshot</span>
+            <span class="media-alt">Env file with a coon:local section</span>
+          </div>
+        </figure>
+      </article>
+    </section>
+
+    <section class="playground" id="playground" aria-labelledby="playground-title">
+      <h2 id="playground-title">Playground</h2>
+      <p class="section-intro">
+        Mock terminal — choose a sample command to see static example output.
+        <strong>Mock only: nothing runs, and no server or network is contacted.</strong>
+      </p>
+
+      <div class="terminal" data-playground>
+        <div class="terminal-bar">
+          <span class="terminal-dots" aria-hidden="true">● ● ●</span>
+          <span class="terminal-title">coon — mock terminal (static samples)</span>
+        </div>
+        <pre class="terminal-output" id="playground-output" tabindex="0" aria-live="polite">$ coon init --server work --project acme --envs dev=.dev.vars,prod=.env
+  created .coon (project acme; dev -> .dev.vars, prod -> .env)
+  next: coon app add api</pre>
+        <div class="terminal-chips" role="group" aria-label="Sample commands">
+          <button type="button" class="chip" data-sample="init" aria-pressed="true">coon init</button>
+          <button type="button" class="chip" data-sample="sync" aria-pressed="false">coon sync</button>
+          <button type="button" class="chip" data-sample="push" aria-pressed="false">coon push</button>
+          <button type="button" class="chip" data-sample="resolve" aria-pressed="false">coon resolve</button>
+          <button type="button" class="chip" data-sample="chat" aria-pressed="false">coon chat</button>
+        </div>
+        <p class="terminal-note">
+          <strong>Mock, nothing runs.</strong> Outputs are fixed samples embedded in the page;
+          no coon binary, server, or network request is involved. JavaScript only swaps the text shown.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <nav aria-label="Footer">
+        <ul class="footer-links">
+          <li><a href="https://github.com/ABA-aadarsh/coon">GitHub</a></li>
+          <li><a href="https://github.com/ABA-aadarsh/coon/blob/main/README.md">README</a></li>
+          <li><a href="https://github.com/ABA-aadarsh/coon/blob/main/server/README.md">server/README.md</a></li>
+          <li><a href="https://github.com/ABA-aadarsh/coon/releases">Releases</a></li>
+          <li><a href="https://github.com/ABA-aadarsh/coon/blob/main/LICENSE">MIT License</a></li>
+        </ul>
+      </nav>
+      <p>coon is released under the MIT License. Copyright © 2026 Aadarsh Bandhu Aryal.</p>
+    </div>
+  </footer>
+</body>
+</html>

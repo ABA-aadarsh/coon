@@ -40,7 +40,10 @@ if [ -n "$cli_skips" ]; then
   exit 1
 fi
 
-echo "check: build — 5 targets + size gate"
+echo "check: site - static checks and local /coon/ path serve"
+node "$SCRIPT_DIR/site-check.mjs"
+
+echo "check: build - 5 targets + size gate"
 bash "$SCRIPT_DIR/build.sh"
 
 echo "check: OK"
