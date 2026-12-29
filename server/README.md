@@ -7,8 +7,11 @@ serves them to the CLI.
 - GitHub OAuth only; the admin pre-allots slots, nobody self-signs-up.
 - Writes are CAS on a document revision — no silent overwrites.
 - Owner-only web UI at `/admin` (server-rendered, no JS).
+- Ephemeral E2EE credential chat rooms (terminal CLI client): one SQLite-backed
+  Durable Object per room (`ChatRoom`), WebSocket hibernation, absolute TTL with an
+  expiry alarm, no stored messages/ciphertext/keys.
 - One daily cron (`0 3 * * *`, 03:00 UTC): audit retention, expired sessions, expired
-  OAuth challenges, stale rate-limit buckets.
+  OAuth challenges, stale rate-limit buckets, and expired/closing chat room cleanup.
 
 This file is the operator guide; local development docs are kept off-repo.
 
@@ -46,7 +49,10 @@ npx wrangler login          # once per machine
    remote migrations, remote secrets) take `-c wrangler.local.toml`.
 
    Keep the binding name **`DB`** in both files. The worker reads `c.env.DB`;
-   any other name makes every request fail.
+   any other name makes every request fail. Keep the top-level and
+   `[env.production]` `CHAT_ROOM` Durable Object binding and the
+   `[exports.ChatRoom]` declaration from `wrangler.toml` in both files too - the
+   chat endpoints fail to boot without the Durable Object binding.
 
 2. **Register the GitHub OAuth app**
 
@@ -143,14 +149,26 @@ committed migration file.
   first request — an owner change means a fresh database and a redeploy.
 - **`/admin` UI (owner only).** `GET /admin/login` starts the GitHub web flow
   (`/api/v1/oauth/web/callback`), cookies from then on. Pages: dashboard, slots,
-  admins, projects (apps + environments), scopes, audit. Admins and users get the
-  same 403 page; the UI never renders env values.
+  admins, projects (apps + environments), scopes, audit, chat rooms. Admins and
+  users get the same 403 page; the UI never renders env values. The chat page
+  lists active room metadata and can force-close a room; it cannot show messages
+  because messages are never stored.
+- **Chat rooms.** Terminal-only: `coon chat create|list|add|remove|extend|close|join`.
+  Default TTL 10 minutes, absolute max 60 minutes; the creator may extend up to
+  the cap. Messages are encrypted pairwise in the client and signed; the Worker
+  and Durable Object relay opaque envelopes and keep only room/member metadata
+  plus one expiry alarm. Admin/owner can list and force-close rooms but cannot
+  join unless the creator adds them. There is no message history or offline
+  delivery, and no safety-code check (the server is trusted for key discovery).
 - **Cron.** `0 3 * * *` (03:00 UTC): deletes audit rows older than 90 days, expired
-  sessions, expired OAuth challenges and stale rate-limit buckets. Logs
-  `cron_cleanup` with counts only.
-- **Audit log.** Append-only: one row per env read/write and per admin action.
-  Carries actor, action, project/app/env ids, revision, timestamp — never values,
-  tokens or the master key. Retained 90 days, then pruned by the cron.
+  sessions, expired OAuth challenges and stale rate-limit buckets, and sweeps
+  expired/closing chat rooms as a cleanup backstop. Logs `cron_cleanup` and
+  `chat_cron_cleanup` with counts only.
+- **Audit log.** Append-only: one row per env read/write, per admin action, and
+  for chat only `chat.room_created` (every create) and `chat.room_closed`
+  (admin/owner force-close). Carries actor, action, project/app/env ids, revision,
+  timestamp - never values, cookies, tokens, keys or message content. Retained 90
+  days, then pruned by the cron.
 - **Health / config.** `GET /health` is unauthenticated liveness.
   `GET /api/v1/config` returns `serverName`, `apiVersion` (`v1`) and the public
   `githubClientId` — never a secret.
@@ -185,6 +203,9 @@ committed migration file.
   one-offs.
 - CLI loopback binds an OS-chosen free port (`--port` overrides); GitHub ignores the loopback port.
 - No secret rotation UI (a manual re-encrypt script lands in v2).
+- Chat has no browser client, message history, offline delivery, file attachments,
+  or safety-code verification. Admin/owner can list and force-close rooms only;
+  they cannot join unless the creator adds them.
 
 ## Versioning
 
