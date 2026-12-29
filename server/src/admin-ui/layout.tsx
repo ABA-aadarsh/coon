@@ -29,6 +29,7 @@ export const OK_MESSAGES: Readonly<Record<string, string>> = {
   env_deleted: "Environment deleted.",
   scope_saved: "Scope saved.",
   scope_deleted: "Scope removed.",
+  room_closed: "Room closed.",
 };
 
 /**
@@ -109,6 +110,7 @@ const NAV_ITEMS: ReadonlyArray<{ readonly href: string; readonly label: string }
   { href: "/admin/admins", label: "admins" },
   { href: "/admin/projects", label: "projects" },
   { href: "/admin/scopes", label: "scopes" },
+  { href: "/admin/chat", label: "chat" },
   { href: "/admin/audit", label: "audit" },
 ];
 

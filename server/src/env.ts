@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ChatRoom } from "./do/chat-room";
 
 /** Canonical base64 of exactly 32 bytes (AES-256 key): 44 chars, one `=` pad. */
 const MASTER_KEY_PATTERN = /^[A-Za-z0-9+/]{43}=$/;
@@ -64,6 +65,7 @@ export type TEnvSource = z.infer<typeof ZEnvSource>;
 /** Bindings available on `c.env` (secrets/vars plus the D1 database). */
 export type TWorkerEnv = TEnvSource & {
   readonly DB: D1Database;
+  readonly CHAT_ROOM: DurableObjectNamespace<ChatRoom>;
 };
 
 /**

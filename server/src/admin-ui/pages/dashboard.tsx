@@ -59,7 +59,7 @@ export function DashboardPage(props: TDashboardProps) {
       </table>
       <p class="muted">
         logged in as {displayUser(props.user)}. env values are CLI-only: <code>coon sync</code> /{" "}
-        <code>coon push</code>.
+        <code>coon push</code>. ephemeral chat rooms: <a href="/admin/chat">/admin/chat</a>.
       </p>
     </Layout>
   );

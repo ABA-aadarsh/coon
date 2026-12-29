@@ -5,7 +5,7 @@ import { getEnv, type TEnvSource } from "../env";
 import { initCrypto } from "./crypto";
 
 /** Schema version written on first boot; bumped by the PR that adds a migration. */
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 /** What a boot run reports — only what the boot log needs. */
 export type TBootResult = { readonly ownerCreated: boolean };

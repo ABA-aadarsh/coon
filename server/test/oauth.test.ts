@@ -48,6 +48,7 @@ const ENV: TWorkerEnv = {
   COON_GITHUB_CLIENT_ID: CLIENT_ID,
   COON_GITHUB_CLIENT_SECRET: "test-secret",
   DB: env.DB,
+  CHAT_ROOM: env.CHAT_ROOM,
 };
 
 const app = new Hono<HonoAppEnv>();

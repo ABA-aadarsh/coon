@@ -11,6 +11,7 @@ import type { TErrorEnvelope } from "../lib/errors";
 import { authMiddleware, type HonoAppEnv } from "../middleware/auth";
 import { createAdmin, demoteAdmin, listAdmins, ZAdminCreate } from "../routes/admin/admins";
 import { auditContext, listEvents, type TAuditQuery, ZAuditQuery } from "../routes/admin/audit";
+import { listAdminChatRooms } from "../routes/admin/chat";
 import {
   createApp,
   createEnvironment,
@@ -25,12 +26,14 @@ import {
 } from "../routes/admin/projects";
 import { deleteScope, listScopes, setScope, ZScopeSet } from "../routes/admin/scopes";
 import { createSlot, deleteSlot, listSlots, resetSlot, ZSlotCreate } from "../routes/admin/slots";
+import { closeChatRoom } from "../routes/chat";
 import { startWebChallenge } from "../routes/oauth";
 import type { TUser } from "../types";
 import { csrfTokenFor, SESSION_COOKIE, sessionToken, verifyRequestCsrf } from "./csrf";
 import { readFlash, StatusPage } from "./layout";
 import { AdminsPage } from "./pages/admins";
 import { AuditPage, type TAuditFilters } from "./pages/audit";
+import { ChatRoomsPage } from "./pages/chat";
 import { DashboardPage, type TDashboardCounts } from "./pages/dashboard";
 import { LoginPage } from "./pages/login";
 import { ProjectsPage, type TProjectView } from "./pages/projects";
@@ -506,6 +509,24 @@ export function adminUiRouter(): Hono<HonoAppEnv> {
     );
   });
 
+  router.get("/admin/chat", ownerGuard(), async (c) => {
+    const db = getClient(c.env.DB);
+    const page = await listAdminChatRooms(db, { limit: 100, offset: 0 });
+    const user = c.get("user");
+    const csrf = await csrfTokenForUser(c);
+
+    return htmlResponse(
+      c,
+      <ChatRoomsPage
+        rooms={page.rooms}
+        user={user}
+        csrf={csrf}
+        flash={flashOf(c)}
+        confirm={c.req.query("confirm") ?? null}
+      />,
+    );
+  });
+
   // -- form actions (plans/11-admin-ui.md) ---------------------------------
 
   router.post("/admin/logout", ownerGuard(), async (c) => {
@@ -755,6 +776,21 @@ export function adminUiRouter(): Hono<HonoAppEnv> {
       auditContext(c),
     );
     return finish(c, "/admin/scopes", "scope_deleted", result);
+  });
+
+  router.post("/admin/chat/:roomId/close", ownerGuard(), async (c) => {
+    if (!(await verifyRequestCsrf(c))) {
+      return csrfForbidden(c);
+    }
+
+    const result = await closeChatRoom(
+      c.env,
+      getClient(c.env.DB),
+      c.req.param("roomId"),
+      c.get("user"),
+      requestMeta(c),
+    );
+    return finish(c, "/admin/chat", "room_closed", result);
   });
 
   return router;

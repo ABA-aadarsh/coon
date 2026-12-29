@@ -8,6 +8,17 @@ database_name = "coon"
 database_id = "replace-with-real-id" # placeholder; real id set at deploy
 migrations_dir = "src/db/migrations"
 
+# One SQLite-backed Durable Object per chat room (plans/sprint-2 design 5-7).
+# `exports` is the declarative class declaration supported by wrangler 4.169;
+# it is mutually exclusive with legacy `[[migrations]]` DO declarations.
+[[durable_objects.bindings]]
+name = "CHAT_ROOM"
+class_name = "ChatRoom"
+
+[exports.ChatRoom]
+type = "durable-object"
+storage = "sqlite"
+
 [vars]
 COON_SERVER_NAME = "coon"
 # Local dev (and this committed default) is "development" — the e2e test-token
@@ -31,6 +42,14 @@ binding = "DB"
 database_name = "coon"
 database_id = "replace-with-real-id" # same id as the top-level binding
 migrations_dir = "src/db/migrations"
+
+[[env.production.durable_objects.bindings]]
+name = "CHAT_ROOM"
+class_name = "ChatRoom"
+
+[env.production.exports.ChatRoom]
+type = "durable-object"
+storage = "sqlite"
 
 [env.production.vars]
 COON_SERVER_NAME = "coon"

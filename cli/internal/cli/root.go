@@ -48,6 +48,7 @@ func NewRootCmd() *cobra.Command {
 		newVersionCmd(),
 		newUpdateCmd(),
 		newAdminCmd(),
+		newChatCmd(),
 	)
 
 	return cmd

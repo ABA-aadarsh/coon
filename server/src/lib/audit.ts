@@ -30,6 +30,8 @@ export const ZAuditAction = z.enum([
   "env.write",
   "env.force_write",
   "slot.account_mismatch",
+  "chat.room_created",
+  "chat.room_closed",
 ]);
 
 export type TAuditAction = z.infer<typeof ZAuditAction>;

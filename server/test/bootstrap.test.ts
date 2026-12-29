@@ -1,5 +1,6 @@
 import { applyD1Migrations, env } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
+import type { ChatRoom } from "../src/do/chat-room";
 import type { TEnvSource, TWorkerEnv } from "../src/env";
 import app from "../src/index";
 import { bootstrap } from "../src/lib/boot";
@@ -15,6 +16,7 @@ declare global {
   namespace Cloudflare {
     interface Env {
       DB: D1Database;
+      CHAT_ROOM: DurableObjectNamespace<ChatRoom>;
       TEST_MIGRATIONS: { name: string; queries: string[] }[];
     }
   }
@@ -70,7 +72,7 @@ describe("bootstrap", () => {
   it("creates server_meta and the owner row on first boot", async () => {
     await expect(bootstrap(env.DB, BASE_ENV)).resolves.toEqual({ ownerCreated: true });
 
-    expect(await serverMeta()).toEqual({ server_name: "coon-boot-test", schema_version: 1 });
+    expect(await serverMeta()).toEqual({ server_name: "coon-boot-test", schema_version: 2 });
     expect(await owner()).toEqual({
       email: "owner@boot.test",
       role: "owner",
@@ -99,7 +101,7 @@ describe("bootstrap", () => {
   });
 
   it("first request via the boot guard returns the 500 envelope on an invalid env", async () => {
-    const invalidBinding: TWorkerEnv = { ...INVALID_ENV, DB: env.DB };
+    const invalidBinding: TWorkerEnv = { ...INVALID_ENV, DB: env.DB, CHAT_ROOM: env.CHAT_ROOM };
     const response = await app.request("/health", {}, invalidBinding);
 
     expect(response.status).toBe(500);

@@ -49,6 +49,7 @@ const ENV: TWorkerEnv = {
   COON_GITHUB_CLIENT_ID: CLIENT_ID,
   COON_GITHUB_CLIENT_SECRET: "test-secret",
   DB: env.DB,
+  CHAT_ROOM: env.CHAT_ROOM,
 };
 
 const app = new Hono<HonoAppEnv>();
@@ -66,7 +67,7 @@ beforeAll(async () => {
   await db.insert(serverMeta).values({
     id: 1,
     serverName: STORED_SERVER_NAME,
-    schemaVersion: 1,
+    schemaVersion: 2,
     createdAt: Date.now(),
   });
   await initCrypto(ENV.COON_MASTER_KEY ?? "");

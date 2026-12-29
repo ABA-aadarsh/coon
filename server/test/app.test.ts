@@ -36,6 +36,7 @@ const ENV: TWorkerEnv = {
   COON_GITHUB_CLIENT_ID: "test-client-id",
   COON_GITHUB_CLIENT_SECRET: CLIENT_SECRET,
   DB: env.DB,
+  CHAT_ROOM: env.CHAT_ROOM,
 };
 
 const db = getClient(env.DB);

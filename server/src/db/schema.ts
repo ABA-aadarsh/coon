@@ -159,6 +159,41 @@ export const serverMeta = sqliteTable("server_meta", {
   createdAt: integer("created_at").notNull(),
 });
 
+/**
+ * Ephemeral chat room control metadata (design section 7.3). No message,
+ * ciphertext, key or ticket tables exist — only room lifecycle rows.
+ */
+export const chatRooms = sqliteTable(
+  "chat_rooms",
+  {
+    id: text("id").primaryKey(),
+    creatorId: text("creator_id").notNull(),
+    status: text("status", { enum: ["active", "closing"] }).notNull(),
+    createdAt: integer("created_at").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+  },
+  (table) => [
+    index("chat_rooms_status_expires_at_idx").on(table.status, table.expiresAt),
+    index("chat_rooms_expires_at_idx").on(table.expiresAt),
+    index("chat_rooms_creator_id_idx").on(table.creatorId),
+  ],
+);
+
+/** Roster rows for a chat room; the creator has a row too (no role column). */
+export const chatRoomMembers = sqliteTable(
+  "chat_room_members",
+  {
+    roomId: text("room_id").notNull(),
+    userId: text("user_id").notNull(),
+    addedBy: text("added_by").notNull(),
+    addedAt: integer("added_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("chat_room_members_room_id_user_id_unique").on(table.roomId, table.userId),
+    index("chat_room_members_user_id_room_id_idx").on(table.userId, table.roomId),
+  ],
+);
+
 // Relations are typing/joins only — D1 never enforces them (plans/02-data-model.md).
 export const usersRelations = relations(users, ({ many }) => ({
   sessions: many(sessions),

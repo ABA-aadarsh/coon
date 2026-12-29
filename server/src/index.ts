@@ -1,22 +1,29 @@
-import { count, lt, sql } from "drizzle-orm";
+import { count, eq, lt, lte, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { adminUiRouter } from "./admin-ui/routes";
 import { getClient, type TDb } from "./db/client";
-import { oauthChallenges, rateLimits, sessions } from "./db/schema";
+import { chatRooms, oauthChallenges, rateLimits, sessions } from "./db/schema";
 import type { TWorkerEnv } from "./env";
 import { bootstrap } from "./lib/boot";
+import { purgeRoom } from "./lib/chat-rooms";
 import { ERROR_STATUS, errorResponse, jsonErrorHandler, notFoundHandler } from "./lib/errors";
 import { cleanupStale } from "./lib/rate";
 import { cleanupExpired } from "./lib/sessions";
 import { adminAdminsRoutes } from "./routes/admin/admins";
 import { adminAuditRoutes } from "./routes/admin/audit";
+import { adminChatRoutes } from "./routes/admin/chat";
 import { adminProjectsRoutes } from "./routes/admin/projects";
 import { adminScopesRoutes } from "./routes/admin/scopes";
 import { adminSlotsRoutes } from "./routes/admin/slots";
+import { chatRoutes } from "./routes/chat";
 import { envsRouter } from "./routes/envs";
 import { meRouter } from "./routes/me";
 import { oauthRouter } from "./routes/oauth";
 import { publicRoutes } from "./routes/public";
+
+// Durable Object class reference for wrangler (`[exports.ChatRoom]`); the
+// module-format worker must export every declared DO class by name.
+export { ChatRoom } from "./do/chat-room";
 
 const app = new Hono<{ Bindings: TWorkerEnv }>();
 
@@ -59,6 +66,8 @@ app.route("/", adminAdminsRoutes);
 app.route("/", adminProjectsRoutes);
 app.route("/", adminScopesRoutes);
 app.route("/", adminAuditRoutes);
+app.route("/", chatRoutes);
+app.route("/", adminChatRoutes);
 
 // Owner web UI pages and form actions (plans/11-admin-ui.md). Mounted after the
 // JSON API routers and before the catch-all, so the UI's page routes resolve
@@ -125,6 +134,61 @@ export type TScheduledEvent = { readonly cron: string; readonly scheduledTime: n
 export type TScheduledContext = { readonly waitUntil: (promise: Promise<unknown>) => void };
 
 /**
+ * Cron backstop for chat rooms (design sections 5.5, 7.4): sweep every expired
+ * or `closing` row, ask the room's Durable Object to finish cleanup, then purge
+ * any leftover members/room rows so a failed alarm or close call never leaves
+ * orphaned metadata. Logs counts and event names only.
+ */
+async function sweepChatRooms(
+  env: TWorkerEnv,
+  db: TDb,
+  now: number,
+): Promise<{ readonly swept: number; readonly cleaned: number; readonly failed: number }> {
+  const rows = await db
+    .select({ id: chatRooms.id, status: chatRooms.status })
+    .from(chatRooms)
+    .where(or(eq(chatRooms.status, "closing"), lte(chatRooms.expiresAt, now)));
+  let cleaned = 0;
+  let failed = 0;
+
+  for (const row of rows) {
+    const reason = row.status === "closing" ? "closed" : "expired";
+    let doFailed = false;
+    try {
+      const stub = env.CHAT_ROOM.get(env.CHAT_ROOM.idFromName(row.id));
+      const response = await stub.fetch(
+        new Request("https://chat-room.internal/internal/close", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ reason }),
+        }),
+      );
+      doFailed = !response.ok;
+    } catch {
+      doFailed = true;
+    }
+
+    let purgeFailed = false;
+    try {
+      await purgeRoom(db, row.id);
+    } catch {
+      purgeFailed = true;
+    }
+
+    if (purgeFailed) {
+      failed += 1;
+    } else {
+      cleaned += 1;
+    }
+    if (doFailed) {
+      console.log(JSON.stringify({ event: "chat_cron_do_cleanup_failed" }));
+    }
+  }
+
+  return { swept: rows.length, cleaned, failed };
+}
+
+/**
  * Daily cron (plans/06-audit.md, plans/04-auth.md): audit retention, expired
  * sessions, expired OAuth challenges and stale rate-limit buckets. Logs counts
  * only — never values, tokens, states or emails.
@@ -156,6 +220,16 @@ export async function scheduled(
     .from(rateLimits)
     .where(lt(rateLimits.windowStart, now - RATE_RETENTION_MS));
   await cleanupStale(db, now, RATE_RETENTION_MS);
+
+  const chatSweep = await sweepChatRooms(env, db, now);
+  console.log(
+    JSON.stringify({
+      event: "chat_cron_cleanup",
+      swept: chatSweep.swept,
+      cleaned: chatSweep.cleaned,
+      failed: chatSweep.failed,
+    }),
+  );
 
   console.log(
     JSON.stringify({

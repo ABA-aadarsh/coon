@@ -128,6 +128,7 @@ func newAdminCmd() *cobra.Command {
 		newAdminEnvCmd(),
 		newAdminScopeCmd(),
 		newAdminAuditCmd(),
+		newAdminChatCmd(),
 	)
 	return cmd
 }
