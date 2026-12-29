@@ -109,9 +109,13 @@ func TestShadowCommentRoundTrip(t *testing.T) {
 		{key: "TOKEN", value: "two words # hash $dollar", rev: 12},
 		{key: "TRICKY", value: "x (server rev 9)", rev: 1},
 		{key: "MULTI", value: "line1\nline2", rev: 3},
+		{key: "SINGLE_QUOTED", value: `C:\Users\app\config`, rev: 4},
+		{key: "QUOTED_WORDS", value: `say "hello" to prod`, rev: 7},
+		{key: "DOLLAR", value: "$HOME/config/app.yaml", rev: 6},
 	}
 	for _, tt := range tests {
-		line := BuildShadowComment(tt.key, SerializeValue(tt.value), tt.rev)
+		serialized := SerializeValue(tt.value)
+		line := BuildShadowComment(tt.key, serialized, tt.rev)
 		key, value, rev, ok := ParseShadowComment(line)
 		if !ok || key != tt.key || value != tt.value || rev != tt.rev {
 			t.Errorf("ParseShadowComment(%q) = (%q, %q, %d, %v), want (%q, %q, %d)",

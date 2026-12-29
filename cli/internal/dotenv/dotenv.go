@@ -49,12 +49,31 @@ func Serialize(values map[string]string) string {
 	return b.String()
 }
 
+// needsEscapeAvoidance reports values that would otherwise require an escape
+// sequence in double quotes that common dotenv parsers do not decode.
+func needsEscapeAvoidance(value string) bool {
+	return strings.ContainsAny(value, "\\\"\t")
+}
+
+// canSingleQuote reports whether value can be represented literally inside
+// single quotes for the coon grammar. Dollars stay double-quoted so \$ remains
+// escaped for dotenv-expand and shells; apostrophes and line breaks cannot be
+// single-quoted by the coon parser.
+func canSingleQuote(value string) bool {
+	return !strings.ContainsAny(value, "'\n\r$")
+}
+
 // SerializeValue renders one value: bare when it matches the safe character
-// set, otherwise double-quoted with the escapes from plans/10. Escaping "$" is
-// what keeps `$VAR` literal through a parse round trip.
+// set, single-quoted when it would otherwise need an escape that common dotenv
+// parsers do not decode, otherwise double-quoted with the escapes from
+// plans/10. Escaping "$" is what keeps `$VAR` literal through a parse round
+// trip.
 func SerializeValue(value string) string {
 	if bareValuePattern.MatchString(value) {
 		return value
+	}
+	if needsEscapeAvoidance(value) && canSingleQuote(value) {
+		return "'" + value + "'"
 	}
 
 	var b strings.Builder
@@ -72,7 +91,9 @@ func SerializeValue(value string) string {
 		case '\r':
 			b.WriteString(`\r`)
 		case '\t':
-			b.WriteString(`\t`)
+			// Common dotenv parsers decode \n and \r only; a literal tab works
+			// in coon, dotenv 16, dotenv-expand, and shells.
+			b.WriteRune('\t')
 		default:
 			b.WriteRune(r)
 		}

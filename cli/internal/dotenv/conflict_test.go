@@ -7,17 +7,35 @@ import (
 )
 
 func TestRenderAndParseConflict(t *testing.T) {
-	local := map[string]string{"A": "local-1", "B": "two words"}
-	remote := map[string]string{"A": "remote-1", "C": "3"}
+	local := map[string]string{
+		"A":       "local-1",
+		"B":       "two words",
+		"QUOTED":  `say "hello" to prod`,
+		"DOLLAR":  `$HOME/config/app.yaml`,
+		"URL_QRY": "https://api.example.com/v1?x=1&y=2",
+	}
+	remote := map[string]string{
+		"A":       "remote-1",
+		"C":       "3",
+		"QUOTED":  `C:\Users\app\config`,
+		"DOLLAR":  `$HOME/remote.yaml`,
+		"URL_QRY": "https://api.example.com/v2?x=3&y=4",
+	}
 
 	raw := RenderConflict("app-1", "dev", 41, local, 42, remote)
 	want := "# coon conflict: app=app-1 env=dev\n" +
 		"<<<<<<< local (rev 41)\n" +
 		"A=local-1\n" +
 		"B=\"two words\"\n" +
+		"DOLLAR=\"\\$HOME/config/app.yaml\"\n" +
+		"QUOTED='say \"hello\" to prod'\n" +
+		"URL_QRY=\"https://api.example.com/v1?x=1&y=2\"\n" +
 		"=======\n" +
 		"A=remote-1\n" +
 		"C=3\n" +
+		"DOLLAR=\"\\$HOME/remote.yaml\"\n" +
+		"QUOTED='C:\\Users\\app\\config'\n" +
+		"URL_QRY=\"https://api.example.com/v2?x=3&y=4\"\n" +
 		">>>>>>> remote (rev 42)\n"
 	if raw != want {
 		t.Fatalf("RenderConflict = %q, want %q", raw, want)

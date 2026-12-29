@@ -18,21 +18,65 @@ func TestSerializeValue(t *testing.T) {
 		{name: "bare word", value: "plain", want: "plain"},
 		{name: "bare url", value: "https://example.com:8080/a-b_c.d/@x", want: "https://example.com:8080/a-b_c.d/@x"},
 		{name: "bare number", value: "123", want: "123"},
+		{name: "query url", value: "postgres://appuser:s3cr3t@db.internal:5432/prod?sslmode=require&connect_timeout=5", want: `"postgres://appuser:s3cr3t@db.internal:5432/prod?sslmode=require&connect_timeout=5"`},
+		{name: "base64 secret", value: "abc+def/ghi==", want: `"abc+def/ghi=="`},
+		{name: "comma list", value: "red,green,blue", want: `"red,green,blue"`},
 		{name: "space", value: "two words", want: `"two words"`},
 		{name: "hash", value: "#not-a-comment", want: `"#not-a-comment"`},
 		{name: "dollar", value: "$VAR", want: `"\$VAR"`},
 		{name: "embedded dollar", value: "a$b", want: `"a\$b"`},
-		{name: "double quote", value: `say "hi"`, want: `"say \"hi\""`},
-		{name: "backslash", value: `back\slash`, want: `"back\\slash"`},
+		{name: "double quote", value: `say "hi"`, want: `'say "hi"'`},
+		{name: "backslash", value: `back\slash`, want: `'back\slash'`},
+		{name: "quote and apostrophe", value: `it's "quoted"`, want: `"it's \"quoted\""`},
+		{name: "dollar and quote", value: `$HOME "x"`, want: `"\$HOME \"x\""`},
 		{name: "newline", value: "a\nb", want: `"a\nb"`},
 		{name: "carriage return", value: "a\rb", want: `"a\rb"`},
-		{name: "tab", value: "a\tb", want: `"a\tb"`},
+		{name: "tab", value: "a\tb", want: "'a\tb'"},
+		{name: "apostrophe and tab", value: "it's\tok", want: "\"it's\tok\""},
+		{name: "newline and tab", value: "line1\nline2\tindented", want: "\"line1\\nline2\tindented\""},
 		{name: "unicode", value: "ünïcode", want: `"ünïcode"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := SerializeValue(tt.value); got != tt.want {
 				t.Errorf("SerializeValue(%q) = %q, want %q", tt.value, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestSerializeValueCompatibilityForms pins the escape-avoidance forms: values
+// with a double quote, backslash or tab (and no apostrophe, line break, CR or
+// dollar) are single-quoted literally, and tabs inside double quotes are
+// emitted as a raw tab byte rather than "\t", because common dotenv parsers do
+// not decode those escapes.
+func TestSerializeValueCompatibilityForms(t *testing.T) {
+	tests := []struct {
+		name  string
+		value string
+		want  string
+	}{
+		{name: "double quote", value: `say "hello" to prod`, want: `'say "hello" to prod'`},
+		{name: "windows path", value: `C:\Users\app\config`, want: `'C:\Users\app\config'`},
+		{name: "tab only", value: "line1\tindented", want: "'line1\tindented'"},
+		{name: "newline keeps double quotes", value: "line1\nline2\tindented", want: "\"line1\\nline2\tindented\""},
+		{name: "apostrophe keeps double quotes", value: "it's\tok", want: "\"it's\tok\""},
+		{name: "dollar keeps escaped double quotes", value: "$HOME/config/app.yaml", want: `"\$HOME/config/app.yaml"`},
+		{name: "apostrophe and quote", value: `it's "quoted"`, want: `"it's \"quoted\""`},
+		{name: "dollar and quote", value: `$HOME "x"`, want: `"\$HOME \"x\""`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := SerializeValue(tt.value)
+			if got != tt.want {
+				t.Errorf("SerializeValue(%q) = %q, want %q", tt.value, got, tt.want)
+			}
+			parsed, err := Parse("KEY="+got+"\n", nil)
+			if err != nil {
+				t.Fatalf("Parse(serialized %q): %v", got, err)
+			}
+			if parsed["KEY"] != tt.value {
+				t.Errorf("roundtrip = %q, want %q", parsed["KEY"], tt.value)
 			}
 		})
 	}
@@ -177,7 +221,7 @@ func TestParseDuplicateLastWinsAndWarns(t *testing.T) {
 // random values survive Serialize → Parse unchanged, and so does the exact
 // serialized text.
 func TestRoundTripProperty(t *testing.T) {
-	alphabet := []rune("ab AB01_-.@:/#$ \t\n\r\\\"'=ü→")
+	alphabet := []rune("ab AB01_-.@:/#$ \t\n\r\\\"'=ü→?&+,;%!~()[]{}<>|")
 	rng := rand.New(rand.NewSource(20261129))
 
 	for i := 0; i < 500; i++ {
