@@ -19,6 +19,7 @@
         <li><a href="https://github.com/ABA-aadarsh/coon/blob/main/README.md">README</a></li>
         <li><a href="https://github.com/ABA-aadarsh/coon/releases">Releases</a></li>
       </ul>
+      <button type="button" class="theme-toggle" hidden>Theme</button>
     </nav>
   </header>
 
@@ -203,31 +204,42 @@
     </section>
 
     <section class="playground" id="playground" aria-labelledby="playground-title">
-      <h2 id="playground-title">Playground</h2>
-      <p class="section-intro">
-        Mock terminal — choose a sample command to see static example output.
-        <strong>Mock only: nothing runs, and no server or network is contacted.</strong>
-      </p>
+      <h2 id="playground-title">Try it in the terminal</h2>
+      <p class="section-intro">Type the commands, edit <code>.dev.vars</code>, then push. <strong>Mock, nothing runs.</strong></p>
 
-      <div class="terminal" data-playground>
-        <div class="terminal-bar">
-          <span class="terminal-dots" aria-hidden="true">● ● ●</span>
-          <span class="terminal-title">coon — mock terminal (static samples)</span>
+      <div class="pg" data-playground>
+        <div class="pg-panes">
+          <div class="pg-pane pg-term">
+            <p class="pg-title">terminal</p>
+            <pre id="playground-output" tabindex="0" aria-live="polite">$ coon sync
+api → .dev.vars (rev 3)</pre>
+            <ul class="pg-suggest" id="playground-suggest" aria-label="Suggested commands" hidden></ul>
+            <form class="pg-form" id="playground-form">
+              <span id="playground-prompt" aria-hidden="true">$</span>
+              <span class="pg-field">
+                <span class="pg-ghost" id="playground-ghost" aria-hidden="true"></span>
+                <input id="playground-input" aria-label="Terminal command. Tab completes a suggestion." autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send">
+              </span>
+              <button type="submit" aria-label="Run command">⏎</button>
+            </form>
+          </div>
+          <div class="pg-pane">
+            <div class="pg-title pg-files" id="playground-files" role="group" aria-label="Project files"></div>
+            <textarea id="playground-file" aria-label="File contents" spellcheck="false" readonly></textarea>
+            <div class="pg-server">
+              <span id="playground-server">server: rev 3</span>
+              <button type="button" id="playground-teammate">Teammate pushes</button>
+              <button type="button" id="playground-reset">Reset</button>
+            </div>
+          </div>
         </div>
-        <pre class="terminal-output" id="playground-output" tabindex="0" aria-live="polite">$ coon init --server work --project acme --envs dev=.dev.vars,prod=.env
-  created .coon (project acme; dev -> .dev.vars, prod -> .env)
-  next: coon app add api</pre>
-        <div class="terminal-chips" role="group" aria-label="Sample commands">
-          <button type="button" class="chip" data-sample="init" aria-pressed="true">coon init</button>
-          <button type="button" class="chip" data-sample="sync" aria-pressed="false">coon sync</button>
-          <button type="button" class="chip" data-sample="push" aria-pressed="false">coon push</button>
-          <button type="button" class="chip" data-sample="resolve" aria-pressed="false">coon resolve</button>
-          <button type="button" class="chip" data-sample="chat" aria-pressed="false">coon chat</button>
+        <div class="pg-chips" role="group" aria-label="Type a command for me">
+          <button type="button" data-sample="init">init</button>
+          <button type="button" data-sample="sync">sync</button>
+          <button type="button" data-sample="push">push</button>
+          <button type="button" data-sample="resolve">resolve</button>
+          <button type="button" data-sample="chat">chat</button>
         </div>
-        <p class="terminal-note">
-          <strong>Mock, nothing runs.</strong> Outputs are fixed samples embedded in the page;
-          no coon binary, server, or network request is involved. JavaScript only swaps the text shown.
-        </p>
       </div>
     </section>
   </main>
